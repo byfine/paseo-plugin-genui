@@ -2,7 +2,8 @@ import { Icon as PaseoIcon, Modal, copyText, useToast } from "@getpaseo/plugin/c
 import { ImageLightbox } from "./image-lightbox";
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
 import React, { useContext, useEffect, useState } from "react";
-import { Image as RNImage, Platform, Pressable, StyleSheet, Text as RNText, View } from "react-native";
+import { Image as RNImage, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Text as RNText } from "../ui-text";
 import { keyValuePairs } from "../../shared/logic/content-model";
 import { parseListRows } from "../../shared/logic/explain-logic";
 import { resolveIconName } from "../../shared/logic/icons";

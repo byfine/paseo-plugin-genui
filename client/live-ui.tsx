@@ -3,7 +3,7 @@ import { openExternalUrl, usePaseo, type PluginTimelineItemProps } from "@getpas
 import { Icon, copyText, useRevealedText, useToast } from "@getpaseo/plugin/client/react-native";
 import { Markdown } from "@getpaseo/plugin/client/ui";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   collectLoads,
   compileStreaming,
@@ -13,14 +13,18 @@ import {
   type LoadedData,
   type Program,
 } from "../shared/core";
-import type { Action, Diagnostic, Value } from "../shared/core/types";
+import type { Action, Diagnostic, UiNode, Value } from "../shared/core/types";
 import type { GenUiBlockData, GenUiTextData } from "../shared/rpc";
+import { formatFontScale, FONT_SCALE_MAX, FONT_SCALE_MIN } from "../shared/logic/ui-prefs";
+import { optionalText } from "../shared/logic/values";
+import { nudgeFontScale, resetFontScale, useFontScale } from "./font-scale";
 import { useAudioLoader, useImageLoader, useLoadedData, useTextLoader, type FileScope } from "./loaders";
 import { composeReply } from "../shared/logic/reply";
 import { RenderNodes } from "./render";
 import { clearQueue, queueOf, setQueued as setQueuedFor, useReplyQueue } from "./reply-queue";
 import { UiRuntimeContext, type UiRuntime } from "./runtime";
-import { canRenderWebIframe, mountSandboxedAppIframe, openWorkspaceFile, readStorage, writeStorage } from "./web";
+import { Text } from "./ui-text";
+import { canRenderWebIframe, listenEscapeKey, mountSandboxedAppIframe, openWorkspaceFile, readStorage, writeStorage } from "./web";
 
 function readStoredValues(storageKey: string): Record<string, Value> {
   const raw = readStorage(storageKey);
@@ -200,6 +204,16 @@ export function LiveUi({
     [compileDiagnostics, diagnostics],
   );
   const files = useMemo(() => collectLoads(program), [program]);
+  const [expanded, setExpanded] = useState(false);
+
+  const modalTitle = useMemo(() => {
+    const first = roots[0];
+    if (first && first.type === "Card") {
+      const t = optionalText(first.props.title);
+      if (t && t.trim() !== "") return t.trim();
+    }
+    return "Generative UI";
+  }, [roots]);
 
   return (
     <UiRuntimeContext.Provider value={runtime}>
@@ -213,9 +227,220 @@ export function LiveUi({
           fileCount={files.length}
           theme={theme}
           label={footerLabel}
+          onExpand={() => setExpanded(true)}
         />
       </View>
+      {expanded ? (
+        <ExpandedBlockModal
+          title={modalTitle}
+          theme={theme}
+          onClose={() => setExpanded(false)}
+        >
+          <ExpandedRuntimeAdapter base={runtime}>
+            <View style={{ gap: 12 }}>
+              <RenderNodes nodes={roots} isolate />
+            </View>
+          </ExpandedRuntimeAdapter>
+        </ExpandedBlockModal>
+      ) : null}
     </UiRuntimeContext.Provider>
+  );
+}
+
+function ExpandedRuntimeAdapter({
+  base,
+  children,
+}: {
+  base: UiRuntime;
+  children: React.ReactNode;
+}) {
+  const viewport = useWindowDimensions();
+  const expandedRuntime = useMemo<UiRuntime>(
+    () => ({ ...base, compact: viewport.width < 640 }),
+    [base, viewport.width],
+  );
+  return <UiRuntimeContext.Provider value={expandedRuntime}>{children}</UiRuntimeContext.Provider>;
+}
+
+function FontScaleControls({ theme }: { theme: PluginTheme }) {
+  const scale = useFontScale();
+  const canShrink = scale > FONT_SCALE_MIN + 0.001;
+  const canGrow = scale < FONT_SCALE_MAX - 0.001;
+
+  const pillStyle = {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+    backgroundColor: theme.colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+  } as const;
+
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="缩小字体"
+        disabled={!canShrink}
+        onPress={() => nudgeFontScale(-1)}
+        style={{ ...pillStyle, opacity: canShrink ? 1 : 0.45 }}
+      >
+        <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" }}>
+          A−
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="重置默认字体大小"
+        onPress={() => resetFontScale()}
+        style={pillStyle}
+      >
+        <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontFamily: "monospace" }}>
+          {formatFontScale(scale)}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="放大字体"
+        disabled={!canGrow}
+        onPress={() => nudgeFontScale(1)}
+        style={{ ...pillStyle, opacity: canGrow ? 1 : 0.45 }}
+      >
+        <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" }}>
+          A+
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function ExpandedBlockModal({
+  title,
+  theme,
+  onClose,
+  children,
+}: {
+  title: string;
+  theme: PluginTheme;
+  onClose(): void;
+  children: React.ReactNode;
+}) {
+  const viewport = useWindowDimensions();
+  const [fullWidth, setFullWidth] = useState(false);
+
+  useEffect(() => listenEscapeKey(onClose), [onClose]);
+
+  const panelWidth = fullWidth
+    ? Math.max(320, Math.floor(viewport.width * 0.98))
+    : Math.max(320, Math.min(1440, Math.floor(viewport.width * 0.94)));
+  const panelHeight = fullWidth
+    ? Math.max(300, Math.floor(viewport.height * 0.96))
+    : Math.max(300, Math.floor(viewport.height * 0.9));
+
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={onClose} statusBarTranslucent>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: "rgba(0, 0, 0, 0.58)",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: fullWidth ? 8 : 20,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="关闭弹窗"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          style={{
+            width: panelWidth,
+            height: panelHeight,
+            borderRadius: fullWidth ? 10 : 14,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface0,
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              paddingHorizontal: 16,
+              paddingVertical: 11,
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: theme.colors.border,
+              backgroundColor: theme.colors.surface1,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+              <Icon name="LayoutGrid" size={15} color={theme.colors.accent} />
+              <Text
+                unscaled
+                numberOfLines={1}
+                style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "600", flex: 1 }}
+              >
+                {title}
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <FontScaleControls theme={theme} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={fullWidth ? "恢复宽屏" : "铺满窗口"}
+                onPress={() => setFullWidth((prev) => !prev)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                  backgroundColor: theme.colors.surface2,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: theme.colors.border,
+                }}
+              >
+                <Icon
+                  name={fullWidth ? "Minimize2" : "Maximize2"}
+                  size={12}
+                  color={theme.colors.foregroundMuted}
+                />
+                <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
+                  {fullWidth ? "标准宽" : "铺满"}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭"
+                onPress={onClose}
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                  backgroundColor: theme.colors.surface2,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: theme.colors.border,
+                }}
+              >
+                <Icon name="X" size={14} color={theme.colors.foreground} />
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ padding: 20, gap: 12 }}
+          >
+            {children}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -225,38 +450,72 @@ function SourceFooter({
   fileCount,
   theme,
   label,
+  onExpand,
 }: {
   source: string;
   diagnostics: readonly Diagnostic[];
   fileCount: number;
   theme: PluginTheme;
   label?: string;
+  onExpand?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const toast = useToast();
 
   return (
     <View style={{ gap: 4 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
         {label ? (
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontFamily: "monospace" }}>
+          <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontFamily: "monospace" }}>
             {label}
           </Text>
         ) : (
           <View />
         )}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           {diagnostics.length > 0 ? (
-            <Text style={{ color: theme.colors.statusWarning, fontSize: 11 }}>
+            <Text unscaled style={{ color: theme.colors.statusWarning, fontSize: 11 }}>
               {diagnostics.length} warning{diagnostics.length === 1 ? "" : "s"}
             </Text>
+          ) : null}
+          <FontScaleControls theme={theme} />
+          {onExpand ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="弹出大窗查看"
+              onPress={onExpand}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 5,
+                backgroundColor: theme.colors.surface2,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: theme.colors.border,
+              }}
+            >
+              <Icon name="Maximize2" size={11} color={theme.colors.foregroundMuted} />
+              <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+                放大查看
+              </Text>
+            </Pressable>
           ) : null}
           <Pressable
             onPress={() => setOpen((o) => !o)}
             style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
           >
             <Icon name="Code" size={11} color={theme.colors.foregroundMuted} />
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+            <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
               {open ? "Hide source" : "Source"}
               {fileCount > 0 ? ` (${fileCount} file${fileCount === 1 ? "" : "s"})` : ""}
             </Text>
@@ -318,6 +577,56 @@ function SourceFooter({
   );
 }
 
+function SandboxedAppSurface({
+  html,
+  theme,
+  minHeight = 180,
+}: {
+  html: string;
+  theme: PluginTheme;
+  minHeight?: number;
+}) {
+  const containerRef = useRef<View | null>(null);
+  const [height, setHeight] = useState(minHeight);
+  const [error, setError] = useState<string | null>(null);
+  const webSupported = canRenderWebIframe();
+
+  useEffect(() => {
+    if (!webSupported || !containerRef.current) return;
+    setError(null);
+    return mountSandboxedAppIframe(containerRef.current, {
+      html,
+      theme,
+      height: Math.max(minHeight, height),
+      onHeight: (next) => setHeight(Math.max(minHeight, next)),
+      onError: setError,
+    });
+  }, [html, theme, webSupported, minHeight]);
+
+  return (
+    <View style={{ gap: 6 }}>
+      {webSupported ? (
+        <View ref={containerRef} style={{ width: "100%", minHeight: Math.max(minHeight, height) }} />
+      ) : (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+            Interactive HTML app (open on desktop or web to run):
+          </Text>
+          <Text
+            selectable
+            style={{ color: theme.colors.foreground, fontFamily: "monospace", fontSize: 11.5 }}
+          >
+            {html}
+          </Text>
+        </View>
+      )}
+      {error ? (
+        <Text style={{ color: theme.colors.statusDanger, fontSize: 11.5 }}>{error}</Text>
+      ) : null}
+    </View>
+  );
+}
+
 export function AppBlockView({
   html,
   complete,
@@ -327,22 +636,7 @@ export function AppBlockView({
   complete: boolean;
   theme: PluginTheme;
 }) {
-  const containerRef = useRef<View | null>(null);
-  const [height, setHeight] = useState(180);
-  const [error, setError] = useState<string | null>(null);
-  const webSupported = canRenderWebIframe();
-
-  useEffect(() => {
-    if (!complete || !webSupported || !containerRef.current) return;
-    setError(null);
-    return mountSandboxedAppIframe(containerRef.current, {
-      html,
-      theme,
-      height,
-      onHeight: setHeight,
-      onError: setError,
-    });
-  }, [complete, html, theme, webSupported]);
+  const [expanded, setExpanded] = useState(false);
 
   if (!complete) {
     return (
@@ -372,26 +666,24 @@ export function AppBlockView({
           gap: 6,
         }}
       >
-        {webSupported ? (
-          <View ref={containerRef} style={{ width: "100%", minHeight: height }} />
-        ) : (
-          <View style={{ gap: 6 }}>
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-              Interactive HTML app (open on desktop or web to run):
-            </Text>
-            <Text
-              selectable
-              style={{ color: theme.colors.foreground, fontFamily: "monospace", fontSize: 11.5 }}
-            >
-              {html}
-            </Text>
-          </View>
-        )}
-        {error ? (
-          <Text style={{ color: theme.colors.statusDanger, fontSize: 11.5 }}>{error}</Text>
-        ) : null}
+        <SandboxedAppSurface html={html} theme={theme} />
       </View>
-      <SourceFooter source={html} diagnostics={[]} fileCount={0} theme={theme} />
+      <SourceFooter
+        source={html}
+        diagnostics={[]}
+        fileCount={0}
+        theme={theme}
+        onExpand={() => setExpanded(true)}
+      />
+      {expanded ? (
+        <ExpandedBlockModal
+          title="Interactive App"
+          theme={theme}
+          onClose={() => setExpanded(false)}
+        >
+          <SandboxedAppSurface html={html} theme={theme} minHeight={640} />
+        </ExpandedBlockModal>
+      ) : null}
     </View>
   );
 }

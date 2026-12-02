@@ -71,7 +71,10 @@ export function normalizeEdgeLabels(line: string): string {
 function stripQuotes(value: string): string {
   const trimmed = value.trim();
   const quoted = /^"(.*)"$/s.exec(trimmed) ?? /^'(.*)'$/s.exec(trimmed);
-  return (quoted ? quoted[1] : trimmed).replace(/<br\s*\/?>/gi, "\n").trim();
+  return (quoted ? quoted[1] : trimmed)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/\\n/g, "\n")
+    .trim();
 }
 
 /** Reads `id`, `id[Label]`, `id{Decision}`, `id((Circle))` and friends. */

@@ -1,7 +1,10 @@
 import { Icon, TextInput } from "@getpaseo/plugin/client/react-native";
 import { InlineMarkdown } from "../markdown";
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { composeFollowUpSelection } from "../../shared/logic/ui-prefs";
+import { HorizontalScroll } from "../hscroll";
+import { Text } from "../ui-text";
 import { formMessage } from "../../shared/core/form";
 import type { Action, Scalar, UiNode, Value } from "../../shared/core/types";
 import {
@@ -745,7 +748,7 @@ export function EditableTable({ props }: { props: Props }) {
   return (
     <View style={{ gap: 6 }}>
       <FieldLabel label={label} />
-      <ScrollView horizontal>
+      <HorizontalScroll fillWidth>
         <View
           style={{
             borderRadius: 8,
@@ -830,7 +833,7 @@ export function EditableTable({ props }: { props: Props }) {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </HorizontalScroll>
       <Pressable
         onPress={() => setValue(binding.name, [...rows, blankRow(columns)])}
         style={{
@@ -956,26 +959,141 @@ export function Form({ props }: { props: Props }) {
 export function FollowUps({ props }: { props: Props }) {
   const { theme, run } = useUiRuntime();
   const prompts = followUpPrompts(props.prompts);
+  const [selected, setSelected] = useState<readonly number[]>([]);
+
+  const toggle = (idx: number) => {
+    setSelected((prev) => (prev.includes(idx) ? prev.filter((item) => item !== idx) : [...prev, idx]));
+  };
+
+  const selectedPrompts = selected
+    .filter((idx) => idx >= 0 && idx < prompts.length)
+    .map((idx) => prompts[idx]!);
+
+  const sendSelected = () => {
+    const combined = composeFollowUpSelection(selectedPrompts);
+    if (!combined) return;
+    setSelected([]);
+    void run([{ kind: "action", type: "send", text: combined }]);
+  };
 
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-      {prompts.map((prompt, idx) => (
-        <Pressable
-          key={idx}
-          accessibilityRole="button"
-          onPress={() => void run([{ kind: "action", type: "send", text: prompt }])}
-          style={{
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 999,
-            backgroundColor: theme.colors.surface2,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.border,
-          }}
-        >
-          <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>{prompt}</Text>
-        </Pressable>
-      ))}
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {prompts.map((prompt, idx) => {
+          const isPicked = selected.includes(idx);
+          return (
+            <View
+              key={idx}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                borderRadius: 999,
+                backgroundColor: theme.colors.surface2,
+                borderWidth: isPicked ? 1.5 : StyleSheet.hairlineWidth,
+                borderColor: isPicked ? theme.colors.accent : theme.colors.border,
+                overflow: "hidden",
+              }}
+            >
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isPicked }}
+                onPress={() => toggle(idx)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingLeft: 10,
+                  paddingRight: 8,
+                  paddingVertical: 6,
+                }}
+              >
+                <View
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: 4,
+                    borderWidth: 1.5,
+                    borderColor: isPicked ? theme.colors.accent : theme.colors.foregroundMuted,
+                    backgroundColor: isPicked ? theme.colors.accent : "transparent",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {isPicked ? <Icon name="Check" size={10} color={theme.colors.accentForeground} /> : null}
+                </View>
+                <Text
+                  style={{
+                    color: theme.colors.foreground,
+                    fontSize: 12,
+                    fontWeight: isPicked ? "600" : "400",
+                  }}
+                >
+                  {prompt}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`立即发送：${prompt}`}
+                onPress={() => {
+                  setSelected([]);
+                  void run([{ kind: "action", type: "send", text: prompt }]);
+                }}
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
+                  borderLeftWidth: StyleSheet.hairlineWidth,
+                  borderLeftColor: theme.colors.border,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Icon name="ArrowUpRight" size={12} color={theme.colors.foregroundMuted} />
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+
+      {selectedPrompts.length > 0 ? (
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={sendSelected}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 8,
+              backgroundColor: theme.colors.accent,
+            }}
+          >
+            <Icon name="Send" size={12} color={theme.colors.accentForeground} />
+            <Text style={{ color: theme.colors.accentForeground, fontSize: 12.5, fontWeight: "600" }}>
+              {selectedPrompts.length === 1 ? "发送已选 (1)" : `合并发送 (${selectedPrompts.length})`}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setSelected([])}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 8,
+              backgroundColor: theme.colors.surface2,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: theme.colors.border,
+            }}
+          >
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>清空</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+          点击选项可多选合并发送，点右侧 ↗ 可单条直发
+        </Text>
+      )}
     </View>
   );
 }

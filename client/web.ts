@@ -33,18 +33,53 @@ interface WebMessageEvent {
   readonly data: unknown;
 }
 
+interface WebStyleElement {
+  id: string;
+  textContent: string;
+}
+
+interface WebHeadElement {
+  appendChild(child: WebStyleElement): void;
+}
+
+interface WebDomNode {
+  readonly scrollLeft: number;
+  scrollLeftWrite?: number;
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+  readonly scrollHeight: number;
+  readonly clientHeight: number;
+  readonly firstElementChild?: WebDomNode | null;
+  readonly style?: Record<string, string>;
+  setAttribute?(name: string, value: string): void;
+  removeAttribute?(name: string): void;
+  scrollBy?(options: { left: number; behavior?: "smooth" | "auto" }): void;
+  getBoundingClientRect?(): { left: number; top: number; width: number; height: number };
+  addEventListener?(type: string, listener: (event: never) => void, options?: { passive?: boolean }): void;
+  removeEventListener?(type: string, listener: (event: never) => void): void;
+}
+
+interface WebResizeObserver {
+  observe(target: WebDomNode): void;
+  disconnect(): void;
+}
+
 interface WebGlobal {
   readonly localStorage?: WebStorage;
   readonly document?: {
+    readonly head?: WebHeadElement;
+    getElementById?(id: string): WebStyleElement | null;
     createElement(tag: "iframe"): WebIframeElement;
+    createElement(tag: "style"): WebStyleElement;
   };
   readonly window?: {
-    addEventListener(type: "message", listener: (event: WebMessageEvent) => void): void;
-    removeEventListener(type: "message", listener: (event: WebMessageEvent) => void): void;
+    addEventListener(type: string, listener: (event: never) => void): void;
+    removeEventListener(type: string, listener: (event: never) => void): void;
     readonly location?: { readonly pathname: string };
     readonly history?: { pushState(state: null, unused: string, url: string): void };
     dispatchEvent?(event: unknown): boolean;
   };
+  readonly ResizeObserver?: new (cb: () => void) => WebResizeObserver;
   readonly PopStateEvent?: new (type: "popstate") => unknown;
 }
 
@@ -182,9 +217,9 @@ export function mountSandboxedAppIframe(
     }
   };
 
-  web.window.addEventListener("message", onMessage);
+  web.window.addEventListener("message", onMessage as (event: never) => void);
   return () => {
-    web.window?.removeEventListener("message", onMessage);
+    web.window?.removeEventListener("message", onMessage as (event: never) => void);
     iframe.remove();
   };
 }
@@ -205,4 +240,261 @@ export function openWorkspaceFile(path: string): boolean {
   win.history.pushState(null, "", `${match[0]}?open=${encodeURIComponent(`file:${token}`)}`);
   win.dispatchEvent(new web.PopStateEvent("popstate"));
   return true;
+}
+
+export function listenEscapeKey(onEscape: () => void): () => void {
+  const web = getWeb();
+  const win = web?.window;
+  if (!win) return () => {};
+  const onKeyDown = (event: { key?: string; preventDefault?: () => void }) => {
+    if (event.key === "Escape") {
+      event.preventDefault?.();
+      onEscape();
+    }
+  };
+  win.addEventListener("keydown", onKeyDown as (event: never) => void);
+  return () => {
+    win.removeEventListener("keydown", onKeyDown as (event: never) => void);
+  };
+}
+
+const HSCROLL_STYLE_ID = "genui-hscroll-style";
+
+export function ensureHorizontalScrollbarStyles(theme: PluginTheme): void {
+  const web = getWeb();
+  const doc = web?.document;
+  if (!doc?.head) return;
+  const track = theme.colors.surface2;
+  const thumb = theme.colors.border;
+  const thumbHover = theme.colors.foregroundMuted;
+  const css = `
+[data-genui-hscroll="1"] {
+  overflow-x: auto !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: ${thumbHover} ${track} !important;
+}
+[data-genui-hscroll="1"]::-webkit-scrollbar {
+  height: 11px !important;
+  display: block !important;
+  -webkit-appearance: none !important;
+}
+[data-genui-hscroll="1"]::-webkit-scrollbar-track {
+  background: ${track} !important;
+  border-radius: 6px !important;
+}
+[data-genui-hscroll="1"]::-webkit-scrollbar-thumb {
+  background-color: ${thumb} !important;
+  border-radius: 6px !important;
+  border: 2px solid ${track} !important;
+  min-width: 40px !important;
+}
+[data-genui-hscroll="1"]::-webkit-scrollbar-thumb:hover {
+  background-color: ${thumbHover} !important;
+}
+`;
+  let styleEl = doc.getElementById?.(HSCROLL_STYLE_ID) ?? null;
+  if (!styleEl) {
+    styleEl = doc.createElement("style");
+    styleEl.id = HSCROLL_STYLE_ID;
+    doc.head.appendChild(styleEl);
+  }
+  if (styleEl.textContent !== css) styleEl.textContent = css;
+}
+
+export interface HorizontalScrollMetrics {
+  readonly hasOverflow: boolean;
+  readonly canLeft: boolean;
+  readonly canRight: boolean;
+  readonly scrollLeft: number;
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+}
+
+export interface HorizontalScrollHandle {
+  scrollBy(dx: number): void;
+  scrollTo(x: number): void;
+  dispose(): void;
+}
+
+function resolveScrollNode(hostRef: unknown): WebDomNode | null {
+  if (!hostRef || typeof hostRef !== "object") return null;
+  const candidate = hostRef as { getScrollableNode?: () => unknown } & WebDomNode;
+  const unwrapped =
+    typeof candidate.getScrollableNode === "function"
+      ? (candidate.getScrollableNode() as WebDomNode | null)
+      : candidate;
+  if (!unwrapped || typeof unwrapped !== "object") return null;
+  if (typeof unwrapped.addEventListener !== "function") return null;
+  return unwrapped;
+}
+
+/**
+ * Enhances a react-native-web horizontal ScrollView so its scrollbar stays permanently
+ * visible and draggable on macOS (overriding overlay scrollbars), supports Shift+wheel
+ * horizontal scrolling, and reports overflow metrics for arrow buttons.
+ */
+export function attachHorizontalScroll(
+  hostRef: unknown,
+  theme: PluginTheme,
+  onMetrics: (metrics: HorizontalScrollMetrics) => void,
+): HorizontalScrollHandle {
+  const noop: HorizontalScrollHandle = { scrollBy: () => {}, scrollTo: () => {}, dispose: () => {} };
+  const web = getWeb();
+  const node = resolveScrollNode(hostRef);
+  if (!web || !node) return noop;
+
+  ensureHorizontalScrollbarStyles(theme);
+  node.setAttribute?.("data-genui-hscroll", "1");
+
+  const measure = () => {
+    const scrollWidth = Math.round(node.scrollWidth ?? 0);
+    const clientWidth = Math.round(node.clientWidth ?? 0);
+    const scrollLeft = Math.round(node.scrollLeft ?? 0);
+    const hasOverflow = scrollWidth - clientWidth > 2;
+    onMetrics({
+      hasOverflow,
+      canLeft: hasOverflow && scrollLeft > 2,
+      canRight: hasOverflow && scrollLeft + clientWidth < scrollWidth - 2,
+      scrollLeft,
+      scrollWidth,
+      clientWidth,
+    });
+  };
+
+  const onWheel = (event: {
+    deltaX?: number;
+    deltaY?: number;
+    shiftKey?: boolean;
+    preventDefault?: () => void;
+  }) => {
+    const scrollWidth = node.scrollWidth ?? 0;
+    const clientWidth = node.clientWidth ?? 0;
+    if (scrollWidth - clientWidth <= 2) return;
+    const dy = event.deltaY ?? 0;
+    const dx = event.deltaX ?? 0;
+    if (event.shiftKey && Math.abs(dy) > Math.abs(dx) && dy !== 0) {
+      event.preventDefault?.();
+      (node as unknown as { scrollLeft: number }).scrollLeft = (node.scrollLeft ?? 0) + dy;
+      measure();
+    }
+  };
+
+  node.addEventListener?.("scroll", measure as (event: never) => void, { passive: true });
+  node.addEventListener?.("wheel", onWheel as (event: never) => void, { passive: false });
+
+  let ro: WebResizeObserver | null = null;
+  if (web.ResizeObserver) {
+    ro = new web.ResizeObserver(measure);
+    ro.observe(node);
+    if (node.firstElementChild) ro.observe(node.firstElementChild);
+  }
+  measure();
+
+  return {
+    scrollBy(dx: number) {
+      if (typeof node.scrollBy === "function") {
+        node.scrollBy({ left: dx, behavior: "smooth" });
+      } else {
+        (node as unknown as { scrollLeft: number }).scrollLeft = (node.scrollLeft ?? 0) + dx;
+      }
+    },
+    scrollTo(x: number) {
+      (node as unknown as { scrollLeft: number }).scrollLeft = x;
+      measure();
+    },
+    dispose() {
+      node.removeEventListener?.("scroll", measure as (event: never) => void);
+      node.removeEventListener?.("wheel", onWheel as (event: never) => void);
+      ro?.disconnect();
+    },
+  };
+}
+
+export interface PanZoomWheelEvent {
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly deltaY: number;
+  readonly deltaMode: number;
+  readonly ctrlKey: boolean;
+  readonly rect: { left: number; top: number; width: number; height: number };
+}
+
+/**
+ * Attaches mouse-wheel zoom and left-button drag panning to a web stage View ref.
+ * No-op on native platforms.
+ */
+export function attachPanZoomSurface(
+  hostRef: unknown,
+  handlers: {
+    onWheel(event: PanZoomWheelEvent): void;
+    onDragStart(): void;
+    onDragMove(dx: number, dy: number): void;
+    onDragEnd(moved: boolean): void;
+  },
+): () => void {
+  const web = getWeb();
+  const node = resolveScrollNode(hostRef);
+  if (!web || !node) return () => {};
+
+  let drag: { px: number; py: number; moved: boolean } | null = null;
+
+  const onWheel = (e: {
+    clientX: number;
+    clientY: number;
+    deltaY: number;
+    deltaMode: number;
+    ctrlKey: boolean;
+    preventDefault(): void;
+  }) => {
+    e.preventDefault();
+    const rect = node.getBoundingClientRect?.() ?? { left: 0, top: 0, width: 0, height: 0 };
+    handlers.onWheel({
+      clientX: e.clientX,
+      clientY: e.clientY,
+      deltaY: e.deltaY,
+      deltaMode: e.deltaMode,
+      ctrlKey: e.ctrlKey,
+      rect,
+    });
+  };
+
+  const onDown = (e: { clientX: number; clientY: number; button: number }) => {
+    if (e.button !== 0) return;
+    drag = { px: e.clientX, py: e.clientY, moved: false };
+    handlers.onDragStart();
+  };
+
+  const onMove = (e: { clientX: number; clientY: number }) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.px;
+    const dy = e.clientY - drag.py;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    handlers.onDragMove(dx, dy);
+  };
+
+  const onUp = () => {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    handlers.onDragEnd(moved);
+  };
+
+  const noDrag = (e: { preventDefault(): void }) => e.preventDefault();
+
+  node.addEventListener?.("wheel", onWheel as (event: never) => void, { passive: false });
+  node.addEventListener?.("pointerdown", onDown as (event: never) => void);
+  node.addEventListener?.("pointermove", onMove as (event: never) => void);
+  node.addEventListener?.("pointerup", onUp as (event: never) => void);
+  node.addEventListener?.("pointerleave", onUp as (event: never) => void);
+  node.addEventListener?.("dragstart", noDrag as (event: never) => void);
+
+  return () => {
+    node.removeEventListener?.("wheel", onWheel as (event: never) => void);
+    node.removeEventListener?.("pointerdown", onDown as (event: never) => void);
+    node.removeEventListener?.("pointermove", onMove as (event: never) => void);
+    node.removeEventListener?.("pointerup", onUp as (event: never) => void);
+    node.removeEventListener?.("pointerleave", onUp as (event: never) => void);
+    node.removeEventListener?.("dragstart", noDrag as (event: never) => void);
+  };
 }

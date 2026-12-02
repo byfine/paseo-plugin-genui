@@ -37,21 +37,41 @@ export interface FlowLayout {
   height: number;
 }
 
-const CHAR_WIDTH = 7.1;
-const LINE_HEIGHT = 17;
-const PADDING_X = 14;
+const CHAR_WIDTH = 7.4;
+const WIDE_CHAR_WIDTH = 13.2;
+const LINE_HEIGHT = 18;
+const PADDING_X = 16;
 const PADDING_Y = 10;
-const MIN_WIDTH = 56;
+const MIN_WIDTH = 64;
 const LAYER_GAP = 56;
 const NODE_GAP = 22;
 const LINE = 1.5;
 /** Breadth reserved for each lane an edge that skips a layer runs through. */
 const LANE_GAP = 26;
 
+/** Estimates visual text width, giving CJK / full-width glyphs wider columns than ASCII. */
+export function measureTextWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    const wide =
+      (code >= 0x1100 && code <= 0x115f) ||
+      (code >= 0x2e80 && code <= 0x9fff) ||
+      (code >= 0xac00 && code <= 0xd7a3) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xfe10 && code <= 0xfe6f) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      code >= 0x1f300;
+    width += wide ? WIDE_CHAR_WIDTH : CHAR_WIDTH;
+  }
+  return width;
+}
+
 export function measureNode(node: FlowNode): { width: number; height: number } {
   const lines = node.label.split("\n");
-  const longest = Math.max(...lines.map((line) => line.length), 1);
-  const width = Math.max(MIN_WIDTH, Math.round(longest * CHAR_WIDTH) + PADDING_X * 2);
+  const longest = Math.max(...lines.map(measureTextWidth), CHAR_WIDTH);
+  const width = Math.max(MIN_WIDTH, Math.round(longest) + PADDING_X * 2);
   const height = lines.length * LINE_HEIGHT + PADDING_Y * 2;
   // A diamond is a square rotated 45 degrees, so its box has to be square too:
   // the rendered corners then touch the box edges exactly, and an edge routed to
@@ -389,7 +409,7 @@ export function layoutSequence(
   let cursor = 0;
 
   for (const participant of participants) {
-    const width = Math.max(SEQ_MIN_COLUMN, Math.round(participant.label.length * CHAR_WIDTH) + PADDING_X * 2);
+    const width = Math.max(SEQ_MIN_COLUMN, Math.round(measureTextWidth(participant.label)) + PADDING_X * 2);
     columns.push({ ...participant, width, centerX: cursor + width / 2 });
     cursor += width + SEQ_GAP;
   }
@@ -413,7 +433,7 @@ export function layoutSequence(
 /* -------------------------------------------------------------------------- */
 
 /** Below this the labels stop being readable; scroll instead of shrinking further. */
-export const MIN_SCALE = 0.55;
+export const MIN_SCALE = 0.8;
 /** Above this a three-node diagram would look like a poster. */
 export const MAX_SCALE = 1.3;
 

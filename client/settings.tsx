@@ -1,11 +1,23 @@
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsInput, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { SettingsAction, SettingsCard, SettingsInput, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import React from "react";
 import { Text, View } from "react-native";
 import { genuiSettings } from "../shared/settings";
+import { formatFontScale } from "../shared/logic/ui-prefs";
+import { setFontScale, useFontScale } from "./font-scale";
+
+const FONT_SCALE_OPTIONS = [
+  { label: "小 (95%)", value: "0.95" },
+  { label: "标准 (100%)", value: "1" },
+  { label: "舒适 (115% · 默认)", value: "1.15" },
+  { label: "偏大 (130%)", value: "1.3" },
+  { label: "大号 (145%)", value: "1.45" },
+  { label: "超大 (160%)", value: "1.6" },
+] as const;
 
 export function GenUiSettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(genuiSettings);
+  const fontScale = useFontScale();
   const [folders, setFolders] = React.useState<string | null>(null);
 
   if (settings.status === "loading") {
@@ -25,9 +37,28 @@ export function GenUiSettingsScreen({ theme }: PluginSurfaceProps) {
   }
 
   const { values, revision, save } = settings;
+  const currentScaleStr = String(fontScale);
+  const scaleOptions = FONT_SCALE_OPTIONS.some((o) => o.value === currentScaleStr)
+    ? FONT_SCALE_OPTIONS
+    : [...FONT_SCALE_OPTIONS, { label: `自定义 (${formatFontScale(fontScale)})`, value: currentScaleStr }];
 
   return (
     <View style={{ gap: 16 }}>
+      <SettingsSection title="Display">
+        <SettingsCard>
+          <SettingsSelect
+            label="Inline UI font size"
+            hint="Scales text across all Generative UI cards, tables, logs, and diagrams. You can also adjust it anytime from the card toolbar."
+            value={currentScaleStr}
+            options={scaleOptions}
+            onValueChange={(next) => {
+              const parsed = Number(next);
+              if (Number.isFinite(parsed)) setFontScale(parsed);
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title="Agent instructions">
         <SettingsCard>
           <SettingsSwitch

@@ -1,9 +1,20 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, Modal, ScrollView as SheetScrollView } from "@getpaseo/plugin/client/react-native";
-import React, { useMemo, useState } from "react";
-import { LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Icon } from "@getpaseo/plugin/client/react-native";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  LayoutChangeEvent,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text as RNText,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { parseFlowchart, type Flowchart, type NodeShape } from "../../shared/diagram/flowchart";
 import {
+  fitScale,
   layoutFlowchart,
   layoutSequence,
   type FlowLayout,
@@ -11,12 +22,17 @@ import {
   type LaidOutNode,
 } from "../../shared/diagram/layout";
 import { parseSequence, type SeqEvent, type SequenceDiagram } from "../../shared/diagram/sequence";
-import { fitRowZoom, zoomIn, zoomOut, type Size } from "../../shared/diagram/zoom";
+import { fitBothScale, fitRowZoom, zoomIn, zoomOut, type Size } from "../../shared/diagram/zoom";
 import { detailFor, parseDetails, type DiagramDetail } from "../../shared/logic/explain-logic";
+import { wheelFactor, zoomAt, type LightboxView } from "../../shared/logic/lightbox";
 import { isNode, text, type Props } from "../../shared/logic/values";
+import { useFontScale } from "../font-scale";
+import { HorizontalScroll } from "../hscroll";
 import { MarkdownText } from "../markdown";
 import { RenderNode } from "../node-renderer";
 import { useUiRuntime } from "../runtime";
+import { Text } from "../ui-text";
+import { attachPanZoomSurface, listenEscapeKey } from "../web";
 
 const ARROW = 4;
 const MIN_MEASURABLE = 120;
@@ -49,6 +65,7 @@ function naturalSize(parsed: DrawableDiagram): Size {
 
 export function Diagram({ props }: { props: Props }) {
   const { theme, compact } = useUiRuntime();
+  const fontScale = useFontScale();
   const source = text(props.mermaid);
   const details = useMemo(() => parseDetails(props.details) ?? [], [props.details]);
   const parsed = useMemo(() => parseDiagram(source), [source]);
@@ -77,12 +94,14 @@ export function Diagram({ props }: { props: Props }) {
   }
 
   const natural = naturalSize(parsed);
-  const baseScale = available > MIN_MEASURABLE ? Math.min(1.15, Math.max(0.55, available / natural.width)) : 1;
+  const fittedBase = available > MIN_MEASURABLE ? fitScale(available, natural.width) : 1;
+  // Let user font scale gently enlarge inline diagrams too without overflowing node boxes.
+  const baseScale = Math.min(1.4, Math.max(fittedBase, Math.min(1.2, fontScale * 0.85)));
   const fitZoom = fitRowZoom(baseScale, natural.width, available);
   const scale = baseScale * zoom;
   const box = {
-    width: Math.max(1, Math.floor(natural.width * scale)),
-    height: Math.max(1, Math.floor(natural.height * scale)),
+    width: Math.max(1, Math.ceil(natural.width * scale)),
+    height: Math.max(1, Math.ceil(natural.height * scale)),
   };
 
   const onLayout = (e: LayoutChangeEvent) => {
@@ -90,72 +109,64 @@ export function Diagram({ props }: { props: Props }) {
     if (w >= MIN_MEASURABLE && w !== available) setAvailable(w);
   };
 
+  const toolBtnStyle = {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: theme.colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 4,
+  };
+
   return (
     <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setZoom(zoomOut)}
-          style={{
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 6,
-            backgroundColor: theme.colors.surface2,
-          }}
-        >
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>−</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 6 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="缩小" onPress={() => setZoom(zoomOut)} style={toolBtnStyle}>
+          <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>−</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setZoom(fitZoom)}
-          style={{
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 6,
-            backgroundColor: theme.colors.surface2,
-          }}
+          accessibilityLabel="恢复默认比例"
+          onPress={() => setZoom(1)}
+          style={toolBtnStyle}
         >
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
-            {Math.round(zoom * 100)}%
+          <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5, fontFamily: "monospace" }}>
+            {Math.round(scale * 100)}%
           </Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setZoom(zoomIn)}
-          style={{
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 6,
-            backgroundColor: theme.colors.surface2,
-          }}
-        >
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>+</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="放大" onPress={() => setZoom(zoomIn)} style={toolBtnStyle}>
+          <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>+</Text>
         </Pressable>
+        {fitZoom < 0.99 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="适配当前宽度"
+            onPress={() => setZoom(fitZoom)}
+            style={toolBtnStyle}
+          >
+            <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>适配宽度</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           onPress={() => setShowCode((s) => !s)}
-          style={{
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 6,
-            backgroundColor: theme.colors.surface2,
-          }}
+          style={toolBtnStyle}
         >
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
-            {showCode ? "Diagram" : "Mermaid"}
+          <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
+            {showCode ? "图形" : "Mermaid"}
           </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="全屏查看流程图"
           onPress={() => setPopped(true)}
-          style={{
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 6,
-            backgroundColor: theme.colors.surface2,
-          }}
+          style={toolBtnStyle}
         >
           <Icon name="Maximize2" size={12} color={theme.colors.foregroundMuted} />
+          <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>全屏</Text>
         </Pressable>
       </View>
 
@@ -176,8 +187,8 @@ export function Diagram({ props }: { props: Props }) {
           </Text>
         </View>
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={!compact}>
-          <View style={box}>
+        <HorizontalScroll>
+          <View style={[box, { padding: 4 }]}>
             <View
               style={{
                 width: natural.width,
@@ -197,61 +208,374 @@ export function Diagram({ props }: { props: Props }) {
               />
             </View>
           </View>
-        </ScrollView>
+        </HorizontalScroll>
       )}
 
       {selectedDetail !== null ? (
-        <View
-          style={{
-            borderRadius: 8,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface2,
-            padding: 10,
-            gap: 6,
-          }}
-        >
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: "600" }}>
-              {selectedDetail.key}
-            </Text>
-            <Pressable onPress={() => setSelectedDetail(null)}>
-              <Icon name="X" size={13} color={theme.colors.foregroundMuted} />
-            </Pressable>
-          </View>
-          {selectedDetail.parts.map((part, idx) =>
-            typeof part === "string" ? (
-              <MarkdownText key={idx} text={part} theme={theme} compact={compact} />
-            ) : isNode(part) ? (
-              <RenderNode key={idx} node={part} />
-            ) : null,
-          )}
-        </View>
+        <DetailPanel
+          detail={selectedDetail}
+          theme={theme}
+          compact={compact}
+          onClose={() => setSelectedDetail(null)}
+        />
       ) : null}
 
       {popped ? (
-        <Modal
-          title="Diagram"
-          icon={<Icon name="Workflow" size={16} color={theme.colors.foregroundMuted} />}
-          open={popped}
-          onOpenChange={setPopped}
-        >
-          <Modal.Content>
-            <SheetScrollView horizontal>
-              <Drawing
-                parsed={parsed}
-                theme={theme}
-                details={details}
-                selectedKey={selectedDetail?.key ?? null}
-                onSelectDetail={(detail) =>
-                  setSelectedDetail((prev) => (prev?.key === detail.key ? null : detail))
-                }
-              />
-            </SheetScrollView>
-          </Modal.Content>
-        </Modal>
+        <DiagramFullscreenModal
+          parsed={parsed}
+          natural={natural}
+          theme={theme}
+          compact={compact}
+          details={details}
+          selectedDetail={selectedDetail}
+          onSelectDetail={(detail) =>
+            setSelectedDetail((prev) => (prev?.key === detail.key ? null : detail))
+          }
+          onClearDetail={() => setSelectedDetail(null)}
+          onClose={() => setPopped(false)}
+        />
       ) : null}
     </View>
+  );
+}
+
+function DetailPanel({
+  detail,
+  theme,
+  compact,
+  onClose,
+}: {
+  detail: DiagramDetail;
+  theme: PluginTheme;
+  compact: boolean;
+  onClose(): void;
+}) {
+  return (
+    <View
+      style={{
+        borderRadius: 8,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface2,
+        padding: 10,
+        gap: 6,
+      }}
+    >
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: "600" }}>
+          {detail.key}
+        </Text>
+        <Pressable onPress={onClose}>
+          <Icon name="X" size={13} color={theme.colors.foregroundMuted} />
+        </Pressable>
+      </View>
+      {detail.parts.map((part, idx) =>
+        typeof part === "string" ? (
+          <MarkdownText key={idx} text={part} theme={theme} compact={compact} />
+        ) : isNode(part) ? (
+          <RenderNode key={idx} node={part} />
+        ) : null,
+      )}
+    </View>
+  );
+}
+
+/**
+ * Fullscreen pan-and-zoom viewer for Mermaid diagrams. Fits the entire diagram inside
+ * the viewport on open (using fitBothScale), and lets the user wheel-zoom, drag-pan,
+ * reset to fit, or jump to 100% actual size.
+ */
+function DiagramFullscreenModal({
+  parsed,
+  natural,
+  theme,
+  compact,
+  details,
+  selectedDetail,
+  onSelectDetail,
+  onClearDetail,
+  onClose,
+}: {
+  parsed: DrawableDiagram;
+  natural: Size;
+  theme: PluginTheme;
+  compact: boolean;
+  details: readonly DiagramDetail[];
+  selectedDetail: DiagramDetail | null;
+  onSelectDetail(detail: DiagramDetail): void;
+  onClearDetail(): void;
+  onClose(): void;
+}) {
+  const web = Platform.OS === "web";
+  const viewport = useWindowDimensions();
+  const [stage, setStage] = useState<Size | null>(null);
+  const [view, setView] = useState<LightboxView | null>(null);
+  const stageRef = useRef<View | null>(null);
+  const dragOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const movedRef = useRef(false);
+
+  useEffect(() => listenEscapeKey(onClose), [onClose]);
+
+  const panelWidth = Math.max(320, Math.floor(viewport.width * 0.95));
+  const panelHeight = Math.max(300, Math.floor(viewport.height * 0.92));
+  const stageSize: Size = stage ?? {
+    width: Math.max(240, panelWidth - 24),
+    height: Math.max(200, panelHeight - 108),
+  };
+
+  // Fit the full diagram cleanly inside the fullscreen stage, capped at 2.2x for small diagrams.
+  const fit = Math.min(2.2, Math.max(0.2, fitBothScale(natural, stageSize, 32)));
+  const current: LightboxView = view ?? { zoom: fit, x: 0, y: 0 };
+  const shown = {
+    width: natural.width * current.zoom,
+    height: natural.height * current.zoom,
+  };
+
+  const latest = useRef({ current, fit });
+  useLayoutEffect(() => {
+    latest.current = { current, fit };
+  });
+
+  useEffect(() => {
+    if (!web || !stageRef.current) return;
+    return attachPanZoomSurface(stageRef.current, {
+      onWheel(e) {
+        const { current: now, fit: f } = latest.current;
+        const point = {
+          x: e.clientX - e.rect.left - e.rect.width / 2,
+          y: e.clientY - e.rect.top - e.rect.height / 2,
+        };
+        const minZoom = Math.min(f, 0.25);
+        const factor = wheelFactor(e.deltaY, e.ctrlKey, e.deltaMode);
+        const next = zoomAt(now, factor, point, minZoom);
+        if (next === null) {
+          setView(null);
+        } else {
+          setView({
+            zoom: Math.min(4, Math.max(minZoom, next.zoom)),
+            x: next.x,
+            y: next.y,
+          });
+        }
+      },
+      onDragStart() {
+        movedRef.current = false;
+        dragOriginRef.current = {
+          x: latest.current.current.x,
+          y: latest.current.current.y,
+        };
+      },
+      onDragMove(dx, dy) {
+        movedRef.current = true;
+        const { current: now } = latest.current;
+        setView({
+          zoom: now.zoom,
+          x: dragOriginRef.current.x + dx,
+          y: dragOriginRef.current.y + dy,
+        });
+      },
+      onDragEnd(moved) {
+        movedRef.current = moved;
+      },
+    });
+  }, [web]);
+
+  const stepZoom = (factor: number) => {
+    const nextZoom = Math.min(4, Math.max(Math.min(fit, 0.25), current.zoom * factor));
+    setView({ zoom: nextZoom, x: current.x, y: current.y });
+  };
+
+  const toolBtnStyle = {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: theme.colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+  } as const;
+
+  const drawingNode = (
+    <View
+      style={{
+        width: natural.width,
+        height: natural.height,
+        transform: [{ scale: current.zoom }],
+        transformOrigin: "top left",
+      }}
+    >
+      <Drawing
+        parsed={parsed}
+        theme={theme}
+        details={details}
+        selectedKey={selectedDetail?.key ?? null}
+        onSelectDetail={(detail) => {
+          if (!movedRef.current) onSelectDetail(detail);
+        }}
+      />
+    </View>
+  );
+
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={onClose} statusBarTranslucent>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: "rgba(0, 0, 0, 0.62)",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 16,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="关闭全屏流程图"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          style={{
+            width: panelWidth,
+            height: panelHeight,
+            borderRadius: 14,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface0,
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+              paddingHorizontal: 16,
+              paddingVertical: 11,
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: theme.colors.border,
+              backgroundColor: theme.colors.surface1,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Icon name="Workflow" size={16} color={theme.colors.accent} />
+              <Text unscaled style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "600" }}>
+                Diagram
+              </Text>
+              <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5, fontFamily: "monospace" }}>
+                {Math.round(natural.width)} × {Math.round(natural.height)}
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+              <Pressable accessibilityRole="button" onPress={() => stepZoom(0.8)} style={toolBtnStyle}>
+                <Text unscaled style={{ color: theme.colors.foreground, fontSize: 12.5 }}>−</Text>
+              </Pressable>
+              <View style={toolBtnStyle}>
+                <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5, fontFamily: "monospace" }}>
+                  {Math.round(current.zoom * 100)}%
+                </Text>
+              </View>
+              <Pressable accessibilityRole="button" onPress={() => stepZoom(1.25)} style={toolBtnStyle}>
+                <Text unscaled style={{ color: theme.colors.foreground, fontSize: 12.5 }}>+</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setView(null)}
+                style={toolBtnStyle}
+              >
+                <Text unscaled style={{ color: theme.colors.foreground, fontSize: 11.5 }}>适配全图</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setView({ zoom: 1, x: 0, y: 0 })}
+                style={toolBtnStyle}
+              >
+                <Text unscaled style={{ color: theme.colors.foreground, fontSize: 11.5 }}>100%</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭"
+                onPress={onClose}
+                style={toolBtnStyle}
+              >
+                <Icon name="X" size={14} color={theme.colors.foreground} />
+              </Pressable>
+            </View>
+          </View>
+
+          {web ? (
+            <View
+              ref={stageRef}
+              onLayout={(e) => {
+                const w = Math.round(e.nativeEvent.layout.width);
+                const h = Math.round(e.nativeEvent.layout.height);
+                if (w > 0 && h > 0) setStage({ width: w, height: h });
+              }}
+              style={{
+                flex: 1,
+                overflow: "hidden",
+                backgroundColor: theme.colors.surface0,
+                cursor: "grab",
+              } as never}
+            >
+              <View
+                style={{
+                  position: "absolute",
+                  left: (stageSize.width - shown.width) / 2 + current.x,
+                  top: (stageSize.height - shown.height) / 2 + current.y,
+                  width: shown.width,
+                  height: shown.height,
+                }}
+              >
+                {drawingNode}
+              </View>
+            </View>
+          ) : (
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
+              <ScrollView horizontal>
+                <View style={{ width: shown.width, height: shown.height }}>{drawingNode}</View>
+              </ScrollView>
+            </ScrollView>
+          )}
+
+          {selectedDetail !== null ? (
+            <View
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: theme.colors.border,
+                backgroundColor: theme.colors.surface1,
+              }}
+            >
+              <DetailPanel
+                detail={selectedDetail}
+                theme={theme}
+                compact={compact}
+                onClose={onClearDetail}
+              />
+            </View>
+          ) : null}
+
+          <View
+            style={{
+              paddingHorizontal: 16,
+              paddingVertical: 7,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: theme.colors.border,
+              backgroundColor: theme.colors.surface1,
+              alignItems: "center",
+            }}
+          >
+            <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
+              {web
+                ? "滚轮缩放 · 左键拖拽平移 · 点击「适配全图」还原 · Esc 关闭"
+                : "双指或工具栏缩放 · 滑动浏览完整流程图"}
+            </Text>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -335,20 +659,20 @@ function NodeView({
         backgroundColor: theme.colors.surface2,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: 8,
+        paddingHorizontal: 10,
       }}
     >
-      <Text
-        numberOfLines={2}
+      <RNText
         style={{
           color: theme.colors.foreground,
-          fontSize: 12,
+          fontSize: 12.5,
+          lineHeight: 17,
           fontWeight: hasDetail ? "600" : "400",
           textAlign: "center",
         }}
       >
         {node.label}
-      </Text>
+      </RNText>
     </View>
   );
 
@@ -395,22 +719,22 @@ function EdgeView({ edge, theme }: { edge: LaidOutEdge; theme: PluginTheme }) {
         <View
           style={{
             position: "absolute",
-            left: edge.labelAt.x - 40,
+            left: edge.labelAt.x - 48,
             top: edge.labelAt.y - 10,
-            minWidth: 80,
+            minWidth: 96,
             alignItems: "center",
           }}
         >
-          <Text
+          <RNText
             style={{
               color: theme.colors.foregroundMuted,
               backgroundColor: theme.colors.surface1,
-              fontSize: 10.5,
+              fontSize: 11.5,
               paddingHorizontal: 4,
             }}
           >
             {edge.label}
-          </Text>
+          </RNText>
         </View>
       ) : null}
     </>
@@ -459,9 +783,9 @@ function SequenceView({
               paddingHorizontal: 6,
             }}
           >
-            <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "600" }}>
+            <RNText numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }}>
               {col.label}
-            </Text>
+            </RNText>
           </View>
         </React.Fragment>
       ))}
@@ -476,9 +800,9 @@ function SequenceView({
               key={idx}
               style={{
                 position: "absolute",
-                left: Math.max(0, cx - 60),
+                left: Math.max(0, cx - 64),
                 top: y - 12,
-                width: 120,
+                width: 128,
                 padding: 4,
                 borderRadius: 4,
                 backgroundColor: theme.colors.surface2,
@@ -486,9 +810,9 @@ function SequenceView({
                 borderColor: theme.colors.border,
               }}
             >
-              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, textAlign: "center" }}>
+              <RNText style={{ color: theme.colors.foregroundMuted, fontSize: 11.5, textAlign: "center" }}>
                 {ev.text}
-              </Text>
+              </RNText>
             </View>
           );
         }
@@ -498,12 +822,12 @@ function SequenceView({
         const width = Math.max(20, Math.abs(x2 - x1));
         return (
           <View key={idx} style={{ position: "absolute", left, top: y - 14, width }}>
-            <Text
+            <RNText
               numberOfLines={1}
-              style={{ color: theme.colors.foreground, fontSize: 11, textAlign: "center", marginBottom: 2 }}
+              style={{ color: theme.colors.foreground, fontSize: 11.5, textAlign: "center", marginBottom: 2 }}
             >
               {ev.text}
-            </Text>
+            </RNText>
             <View style={{ height: 1.5, backgroundColor: theme.colors.accent }} />
           </View>
         );

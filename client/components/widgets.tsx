@@ -1,6 +1,8 @@
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { HorizontalScroll } from "../hscroll";
+import { Text } from "../ui-text";
 import { hasOwnNumber } from "../../shared/logic/reply";
 import { useItemFeedback } from "./feedback";
 import { CheckBox } from "./inputs";
@@ -647,7 +649,7 @@ export function Board({ props }: { props: Props }) {
   const board = parsed.value;
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={!compact}>
+    <HorizontalScroll>
       <View style={{ flexDirection: "row", gap: 10 }}>
         {board.columns.map((col) => (
           <View
@@ -713,7 +715,7 @@ export function Board({ props }: { props: Props }) {
           </View>
         ))}
       </View>
-    </ScrollView>
+    </HorizontalScroll>
   );
 }
 

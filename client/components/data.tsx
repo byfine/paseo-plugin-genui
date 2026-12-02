@@ -1,7 +1,9 @@
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { InlineMarkdown } from "../markdown";
 import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { HorizontalScroll } from "../hscroll";
+import { Text } from "../ui-text";
 import { calendarLayout, calendarStats, dayLabel, readDays } from "../../shared/logic/calendarMath";
 import { percentages, pieSlices } from "../../shared/logic/chartMath";
 import { buildTree, defaultExpanded, timelineEntries, visibleRows } from "../../shared/logic/content-model";
@@ -44,7 +46,7 @@ export function Table({ props }: { props: Props }) {
 
   return (
     <InTableContext.Provider value={true}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={!compact}>
+      <HorizontalScroll fillWidth>
         <View
           style={{
             borderRadius: 8,
@@ -114,7 +116,7 @@ export function Table({ props }: { props: Props }) {
             );
           })}
         </View>
-      </ScrollView>
+      </HorizontalScroll>
     </InTableContext.Provider>
   );
 }
@@ -213,7 +215,7 @@ export function Chart({ props }: { props: Props }) {
     const allNums = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
     const maxVal = Math.max(1, ...allNums);
     return (
-      <ScrollView horizontal>
+      <HorizontalScroll>
         <View style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", gap: 4, paddingLeft: 80 }}>
             {labels.map((l, idx) => (
@@ -257,7 +259,7 @@ export function Chart({ props }: { props: Props }) {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </HorizontalScroll>
     );
   }
 
@@ -696,7 +698,7 @@ export function CalendarHeatmap({ props }: { props: Props }) {
           {stats.peak ? ` · peak ${formatNumber(stats.peak.value)} (${dayLabel(stats.peak.day)})` : ""}
         </Text>
       </View>
-      <ScrollView horizontal>
+      <HorizontalScroll>
         <View style={{ flexDirection: "row", gap: 3 }}>
           {Array.from({ length: Math.min(53, layout.weeks) }, (_, w) => (
             <View key={w} style={{ gap: 3 }}>
@@ -720,7 +722,7 @@ export function CalendarHeatmap({ props }: { props: Props }) {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </HorizontalScroll>
     </View>
   );
 }
@@ -854,9 +856,9 @@ export function Code({ props }: { props: Props }) {
       {wrap ? (
         <View style={{ padding: 10 }}>{codeText}</View>
       ) : (
-        <ScrollView horizontal>
+        <HorizontalScroll>
           <View style={{ padding: 10 }}>{codeText}</View>
-        </ScrollView>
+        </HorizontalScroll>
       )}
     </View>
   );
@@ -897,7 +899,7 @@ export function Snippet({ props }: { props: Props }) {
           {filePath}:{Math.round(from)}
         </Text>
       </Pressable>
-      <ScrollView horizontal>
+      <HorizontalScroll>
         <View style={{ padding: 10, gap: 1 }}>
           {lines.map((line, idx) => (
             <View key={idx} style={{ flexDirection: "row", gap: 10 }}>
@@ -925,7 +927,7 @@ export function Snippet({ props }: { props: Props }) {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </HorizontalScroll>
     </View>
   );
 }
@@ -945,7 +947,7 @@ export function Diff({ props }: { props: Props }) {
         overflow: "hidden",
       }}
     >
-      <ScrollView horizontal>
+      <HorizontalScroll fillWidth>
         <View style={{ paddingVertical: 8, minWidth: "100%" }}>
           {lines.map((line, idx) => {
             const added = line.startsWith("+") && !line.startsWith("+++");
@@ -981,7 +983,7 @@ export function Diff({ props }: { props: Props }) {
             );
           })}
         </View>
-      </ScrollView>
+      </HorizontalScroll>
     </View>
   );
 }
