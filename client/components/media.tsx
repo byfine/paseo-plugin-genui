@@ -1,6 +1,6 @@
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Image as RNImage, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../ui-text";
 import { fitView, project, tileZoom, toScreen, visibleTiles, zoomAround } from "../../shared/logic/mapMath";
@@ -169,6 +169,8 @@ interface PlaceSpec {
   note: string | null;
 }
 
+const MAP_SIZE = { width: 520, height: 220 } as const;
+
 export function MapView({ props }: { props: Props }) {
   const { theme } = useUiRuntime();
   const geocode = useGeocodePlace();
@@ -194,6 +196,7 @@ export function MapView({ props }: { props: Props }) {
       }),
     [props.places],
   );
+  const placesKey = JSON.stringify(places);
 
   const [resolved, setResolved] = useState<
     ReadonlyArray<{ name: string; lat: number; lng: number; note: string | null }>
@@ -201,11 +204,12 @@ export function MapView({ props }: { props: Props }) {
   const [geoError, setGeoError] = useState<string | null>(null);
 
   useEffect(() => {
+    const specs = JSON.parse(placesKey) as PlaceSpec[];
     let live = true;
     async function run() {
       const out: { name: string; lat: number; lng: number; note: string | null }[] = [];
       let near: { lat: number; lng: number } | null = null;
-      for (const place of places) {
+      for (const place of specs) {
         if (place.lat !== null && place.lng !== null) {
           near = { lat: place.lat, lng: place.lng };
           out.push({ name: place.name, lat: place.lat, lng: place.lng, note: place.note });
@@ -226,34 +230,46 @@ export function MapView({ props }: { props: Props }) {
     return () => {
       live = false;
     };
-  }, [geocode, places]);
+  }, [geocode, placesKey]);
 
-  const mapSize = { width: 520, height: 220 };
   const worldPoints = useMemo(() => resolved.map((p) => project(p.lat, p.lng)), [resolved]);
-  const fitted = useMemo(() => fitView(worldPoints, mapSize, 36, 15), [worldPoints]);
+  const fitted = useMemo(() => fitView(worldPoints, MAP_SIZE, 36, 15), [worldPoints]);
   const [zoomDelta, setZoomDelta] = useState(0);
   const view = useMemo(
-    () => zoomAround(fitted, fitted.zoom + zoomDelta, { left: mapSize.width / 2, top: mapSize.height / 2 }, mapSize),
+    () => zoomAround(fitted, fitted.zoom + zoomDelta, { left: MAP_SIZE.width / 2, top: MAP_SIZE.height / 2 }, MAP_SIZE),
     [fitted, zoomDelta],
   );
-  const tiles = useMemo(() => visibleTiles(view, mapSize, tileZoom(view)), [view]);
+  const tiles = useMemo(() => visibleTiles(view, MAP_SIZE, tileZoom(view)), [view]);
+  const tilesKey = tiles.map((tile) => `${tile.z}/${tile.x}/${tile.y}`).join(",");
   const [tileData, setTileData] = useState<ReadonlyMap<string, string>>(new Map());
+  const requestedTilesRef = useRef(new Set<string>());
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    let live = true;
-    for (const tile of tiles) {
-      const k = `${tile.z}/${tile.x}/${tile.y}`;
-      if (tileData.has(k)) continue;
-      void loadTile(tile.z, tile.x, tile.y).then((res) => {
-        if (live && res.ok) {
-          setTileData((prev) => new Map(prev).set(k, res.dataUrl));
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!tilesKey) return;
+    for (const k of tilesKey.split(",")) {
+      if (requestedTilesRef.current.has(k)) continue;
+      requestedTilesRef.current.add(k);
+      const [z, x, y] = k.split("/").map(Number);
+      void loadTile(z!, x!, y!).then((res) => {
+        if (mountedRef.current && res.ok) {
+          setTileData((prev) => {
+            if (prev.get(k) === res.dataUrl) return prev;
+            const next = new Map(prev);
+            next.set(k, res.dataUrl);
+            return next;
+          });
         }
       });
     }
-    return () => {
-      live = false;
-    };
-  }, [loadTile, tiles, tileData]);
+  }, [loadTile, tilesKey]);
 
   return (
     <View
@@ -267,7 +283,7 @@ export function MapView({ props }: { props: Props }) {
       }}
     >
       {resolved.length > 0 ? (
-        <View style={{ width: "100%", height: mapSize.height, backgroundColor: theme.colors.surface1, overflow: "hidden" }}>
+        <View style={{ width: "100%", height: MAP_SIZE.height, backgroundColor: theme.colors.surface1, overflow: "hidden" }}>
           {tiles.map((tile) => {
             const uri = tileData.get(`${tile.z}/${tile.x}/${tile.y}`);
             return uri ? (
@@ -285,7 +301,7 @@ export function MapView({ props }: { props: Props }) {
             ) : null;
           })}
           {resolved.map((place, idx) => {
-            const pt = toScreen(project(place.lat, place.lng), view, mapSize);
+            const pt = toScreen(project(place.lat, place.lng), view, MAP_SIZE);
             return (
               <View
                 key={`${place.name}:${idx}`}

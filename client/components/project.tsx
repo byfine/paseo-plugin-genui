@@ -36,22 +36,25 @@ export function Changes({ props }: { props: Props }) {
   const projectRpc = useProjectRpc();
   const rawTarget = optionalText(props.target);
   const parsedPaths = parsePathFilter(props.paths);
+  const pathsOk = parsedPaths.ok;
+  const pathsKey = JSON.stringify(parsedPaths.ok ? parsedPaths.value : null);
   const [state, setState] = useState<ChangesResult | null>(null);
   const [expandedFile, setExpandedFile] = useState<string | null>(null);
   // Keyed by the request so a new target or path filter starts collapsed again.
-  const requestKey = `${rawTarget ?? ""}|${JSON.stringify(parsedPaths.ok ? parsedPaths.value : null)}`;
+  const requestKey = `${rawTarget ?? ""}|${pathsKey}`;
   const [expandedFor, setExpandedFor] = useState<string | null>(null);
   const showAll = expandedFor === requestKey;
 
   useEffect(() => {
     const parsedTarget = parseChangesTarget(rawTarget);
-    if (!parsedTarget.ok || !parsedPaths.ok) return;
+    if (!parsedTarget.ok || !pathsOk) return;
+    const paths = JSON.parse(pathsKey) as string[] | null;
     let live = true;
     void projectRpc
       .changes({
         agentId: agentId ?? "gallery",
         target: rawTarget,
-        paths: parsedPaths.value ? [...parsedPaths.value] : null,
+        paths,
         blockKey,
         refresh: false,
       })
@@ -61,7 +64,7 @@ export function Changes({ props }: { props: Props }) {
     return () => {
       live = false;
     };
-  }, [agentId, blockKey, parsedPaths, projectRpc, rawTarget]);
+  }, [agentId, blockKey, pathsKey, pathsOk, projectRpc, rawTarget]);
 
   if (!parsedPaths.ok) return <ErrorLine message={parsedPaths.error} />;
   if (state === null) {
@@ -313,15 +316,18 @@ export function Threads({ props }: { props: Props }) {
   const { theme, agentId } = useUiRuntime();
   const projectRpc = useProjectRpc();
   const parsedIds = parseThreadIds(props.ids);
+  const idsOk = parsedIds.ok;
+  const idsKey = JSON.stringify(parsedIds.ok ? parsedIds.value : null);
   const [state, setState] = useState<ThreadsResult | null>(null);
 
   useEffect(() => {
-    if (!parsedIds.ok) return;
+    if (!idsOk) return;
+    const ids = JSON.parse(idsKey) as string[] | null;
     let live = true;
     void projectRpc
       .threads({
         agentId: agentId ?? "gallery",
-        ids: parsedIds.value ? [...parsedIds.value] : null,
+        ids,
       })
       .then((res) => {
         if (live) setState(res);
@@ -329,7 +335,7 @@ export function Threads({ props }: { props: Props }) {
     return () => {
       live = false;
     };
-  }, [agentId, parsedIds, projectRpc]);
+  }, [agentId, idsKey, idsOk, projectRpc]);
 
   if (!parsedIds.ok) return <ErrorLine message={parsedIds.error} />;
   if (state === null) {
@@ -542,8 +548,8 @@ export function Transcript({ props }: { props: Props }) {
   const { theme, loadAudio, playAudio } = useUiRuntime();
   const parsed = useMemo(() => readTracks(props.tracks), [props.tracks]);
   const audioPath = optionalText(props.audio);
+  const analysis = useMemo(() => (parsed.ok ? analyse(parsed.tracks) : null), [parsed]);
   if (!parsed.ok) return <ErrorLine message={parsed.error} />;
-  const analysis = useMemo(() => analyse(parsed.tracks), [parsed.tracks]);
 
   return (
     <View style={{ gap: 8 }}>
