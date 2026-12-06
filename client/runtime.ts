@@ -21,6 +21,7 @@ export interface UiRuntime {
   readText: ((path: string) => Promise<TextFile>) | null;
   loadAudio: ((src: string) => Promise<ImageUrl>) | null;
   playAudio: ((dataUrl: string) => Promise<void>) | null;
+  appendToComposer: ((text: string) => Promise<boolean>) | null;
   answer: string | null;
   /** The reply being built across this chat's UIs; the next send carries it. */
   queue: readonly QueuedReply[];

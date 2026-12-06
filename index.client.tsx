@@ -1,6 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import React from "react";
 import { buildFullInstructions } from "./shared/instructions";
+import { appendComposerLine } from "./shared/logic/ui-prefs";
 import {
   appendDemoRpc,
   genuiBlockDataSchema,
@@ -20,6 +21,16 @@ import { TimelineBlockItem, TimelineTextItem } from "./client/live-ui";
 import { registerQueuePills } from "./client/queue-pill";
 import { GenUiSettingsScreen } from "./client/settings";
 
+interface ComposerHandle {
+  readonly prompt: string;
+  setPrompt(text: string): void;
+  focus?(options?: { selection?: { start: number; end: number } }): Promise<void> | void;
+}
+
+interface ClientWithComposers {
+  composers?: (selector: { agentId?: string; focused?: boolean }) => readonly ComposerHandle[];
+}
+
 export default function contribute(client: PluginClientContext) {
   const playAudio = async (dataUrl: string) => {
     const comma = dataUrl.indexOf(",");
@@ -29,6 +40,22 @@ export default function contribute(client: PluginClientContext) {
     const mimeType = mimeMatch?.[1] ?? "audio/wav";
     const base64 = dataUrl.slice(comma + 1);
     await client.playAudio({ base64, mimeType });
+  };
+
+  const appendToComposer = async (agentId: string | null, text: string): Promise<boolean> => {
+    const query = (client as unknown as ClientWithComposers).composers;
+    if (typeof query !== "function") return false;
+    const composer =
+      (agentId ? query({ agentId })[0] : undefined) ?? query({ focused: true })[0];
+    if (!composer) return false;
+    const next = appendComposerLine(composer.prompt, text);
+    composer.setPrompt(next);
+    try {
+      await composer.focus?.({ selection: { start: next.length, end: next.length } });
+    } catch {
+      // Focus is best-effort on platforms without selection focus support.
+    }
+    return true;
   };
 
   const removeQueuePills = registerQueuePills(client);
@@ -45,7 +72,13 @@ export default function contribute(client: PluginClientContext) {
     kind: GENUI_BLOCK_KIND,
     version: 1,
     schema: genuiBlockDataSchema,
-    Component: (props) => <TimelineBlockItem {...props} playAudio={playAudio} />,
+    Component: (props) => (
+      <TimelineBlockItem
+        {...props}
+        playAudio={playAudio}
+        appendToComposer={appendToComposer}
+      />
+    ),
   });
 
   client.addTimelineRenderer({

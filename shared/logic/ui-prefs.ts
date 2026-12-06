@@ -31,3 +31,18 @@ export function composeFollowUpSelection(prompts: readonly string[]): string {
   if (cleaned.length === 1) return cleaned[0]!;
   return cleaned.map((item, idx) => `${idx + 1}. ${item}`).join("\n");
 }
+
+/**
+ * Appends text onto an existing composer draft on a new line.
+ * Trims trailing newlines on the current draft so each click adds a single newline separator.
+ */
+export function appendComposerLine(
+  currentDraft: string | null | undefined,
+  addition: string,
+): string {
+  const next = addition.trim();
+  if (!next) return currentDraft ?? "";
+  const rawBase = currentDraft ?? "";
+  if (rawBase.trim() === "") return next;
+  return `${rawBase.replace(/\r?\n+$/, "")}\n${next}`;
+}

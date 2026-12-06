@@ -3,6 +3,7 @@ import { parseFlowchart } from "../diagram/flowchart";
 import { fitScale, measureNode, measureTextWidth, MIN_SCALE } from "../diagram/layout";
 import { fitBothScale } from "../diagram/zoom";
 import {
+  appendComposerLine,
   clampFontScale,
   composeFollowUpSelection,
   FONT_SCALE_DEFAULT,
@@ -31,6 +32,18 @@ describe("composeFollowUpSelection", () => {
     expect(composeFollowUpSelection(["  只看这一条  "])).toBe("只看这一条");
     expect(composeFollowUpSelection(["调大走位幅度", "提交并 push 到 main"])).toBe(
       "1. 调大走位幅度\n2. 提交并 push 到 main",
+    );
+  });
+});
+
+describe("appendComposerLine", () => {
+  it("places first prompt directly and appends subsequent clicks on new lines", () => {
+    expect(appendComposerLine("", "第一条提示词")).toBe("第一条提示词");
+    expect(appendComposerLine("   ", "第一条提示词")).toBe("第一条提示词");
+    expect(appendComposerLine("第一条提示词", "第二条提示词")).toBe("第一条提示词\n第二条提示词");
+    expect(appendComposerLine("第一条提示词\n\n", "第二条提示词")).toBe("第一条提示词\n第二条提示词");
+    expect(appendComposerLine("第一条提示词\n第二条提示词", "第三条提示词")).toBe(
+      "第一条提示词\n第二条提示词\n第三条提示词",
     );
   });
 });

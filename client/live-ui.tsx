@@ -50,6 +50,7 @@ export function LiveUi({
   readText,
   loadAudio,
   playAudio,
+  appendToComposer = null,
   superseded = false,
   agentId,
   blockKey,
@@ -69,6 +70,7 @@ export function LiveUi({
   readText: UiRuntime["readText"];
   loadAudio: UiRuntime["loadAudio"];
   playAudio: UiRuntime["playAudio"];
+  appendToComposer?: UiRuntime["appendToComposer"];
   superseded?: boolean;
   agentId: string | null;
   blockKey: string | null;
@@ -155,6 +157,7 @@ export function LiveUi({
       readText,
       loadAudio,
       playAudio,
+      appendToComposer,
       answer,
       queue,
       setQueued,
@@ -180,6 +183,7 @@ export function LiveUi({
       readText,
       loadAudio,
       playAudio,
+      appendToComposer,
       answer,
       queue,
       queuePrefix,
@@ -696,6 +700,7 @@ export function SpecBlockView({
   send,
   openFile,
   playAudio,
+  appendToComposer = null,
   theme,
   compact,
   platform,
@@ -708,6 +713,7 @@ export function SpecBlockView({
   send(text: string): Promise<void>;
   openFile: UiRuntime["openFile"];
   playAudio: UiRuntime["playAudio"];
+  appendToComposer?: UiRuntime["appendToComposer"];
   theme: PluginTheme;
   compact: boolean;
   platform: "ios" | "android" | "web";
@@ -780,6 +786,7 @@ export function SpecBlockView({
       readText={readText}
       loadAudio={loadAudio}
       playAudio={playAudio}
+      appendToComposer={appendToComposer}
       agentId={agentId}
       blockKey={scope === "gallery" ? null : stateKey}
       theme={theme}
@@ -797,8 +804,10 @@ export function TimelineBlockItem({
   theme,
   layout,
   playAudio,
+  appendToComposer,
 }: PluginTimelineItemProps<GenUiBlockData> & {
   playAudio: UiRuntime["playAudio"];
+  appendToComposer?: (agentId: string | null, text: string) => Promise<boolean>;
 }) {
   const paseo = usePaseo();
   const { language, code, complete, fenceIndex, messageId } = item.data;
@@ -809,6 +818,11 @@ export function TimelineBlockItem({
       await paseo.agents.ref(agentId).send(text);
     },
     [paseo, agentId],
+  );
+
+  const append = useMemo<UiRuntime["appendToComposer"]>(
+    () => (appendToComposer ? (text: string) => appendToComposer(agentId, text) : null),
+    [appendToComposer, agentId],
   );
 
   if (language === "app") {
@@ -824,6 +838,7 @@ export function TimelineBlockItem({
       send={send}
       openFile={layout.platform === "web" ? openWorkspaceFile : null}
       playAudio={playAudio}
+      appendToComposer={append}
       theme={theme}
       compact={layout.compact}
       platform={layout.platform}

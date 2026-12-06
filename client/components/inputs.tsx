@@ -1,4 +1,4 @@
-import { Icon, TextInput } from "@getpaseo/plugin/client/react-native";
+import { Icon, TextInput, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { InlineMarkdown } from "../markdown";
 import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -957,7 +957,8 @@ export function Form({ props }: { props: Props }) {
 }
 
 export function FollowUps({ props }: { props: Props }) {
-  const { theme, run } = useUiRuntime();
+  const { theme, run, appendToComposer } = useUiRuntime();
+  const toast = useToast();
   const prompts = followUpPrompts(props.prompts);
   const [selected, setSelected] = useState<readonly number[]>([]);
 
@@ -974,6 +975,28 @@ export function FollowUps({ props }: { props: Props }) {
     if (!combined) return;
     setSelected([]);
     void run([{ kind: "action", type: "send", text: combined }]);
+  };
+
+  const appendText = async (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    if (appendToComposer) {
+      const ok = await appendToComposer(trimmed);
+      if (ok) return;
+    }
+    try {
+      await copyText(trimmed);
+      toast.show("已复制到剪贴板", { variant: "info" });
+    } catch {
+      toast.error("无法填入输入框");
+    }
+  };
+
+  const appendSelected = () => {
+    const combined = composeFollowUpSelection(selectedPrompts);
+    if (!combined) return;
+    setSelected([]);
+    void appendText(combined);
   };
 
   return (
@@ -1049,6 +1072,21 @@ export function FollowUps({ props }: { props: Props }) {
               >
                 <Icon name="ArrowUpRight" size={12} color={theme.colors.foregroundMuted} />
               </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`换行追加到输入框：${prompt}`}
+                onPress={() => void appendText(prompt)}
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
+                  borderLeftWidth: StyleSheet.hairlineWidth,
+                  borderLeftColor: theme.colors.border,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Icon name="Plus" size={12} color={theme.colors.foregroundMuted} />
+              </Pressable>
             </View>
           );
         })}
@@ -1076,6 +1114,26 @@ export function FollowUps({ props }: { props: Props }) {
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            onPress={appendSelected}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 8,
+              backgroundColor: theme.colors.surface2,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: theme.colors.border,
+            }}
+          >
+            <Icon name="Plus" size={12} color={theme.colors.foreground} />
+            <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "500" }}>
+              填入输入框
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
             onPress={() => setSelected([])}
             style={{
               paddingHorizontal: 10,
@@ -1091,7 +1149,7 @@ export function FollowUps({ props }: { props: Props }) {
         </View>
       ) : (
         <Text unscaled style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-          点击选项可多选合并发送，点右侧 ↗ 可单条直发
+          点击选项可多选合并发送，点 ↗ 单条直发，点 + 换行追加到输入框
         </Text>
       )}
     </View>
