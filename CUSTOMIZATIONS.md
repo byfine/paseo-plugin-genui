@@ -1,0 +1,21 @@
+# Customizations
+
+## Fork 关系
+- **本仓库**：`byfine/paseo-plugin-genui`
+- **上游源仓库**：`anh-chu/paseo-plugin-genui`
+- **当前已同步上游基线**：`cd50b2a`（`0.3.3`）
+
+## 当前保留的本地定制
+1. **`7937b62`** — `feat: add font scaling, pop-out modal, persistent horizontal scrollbars, fullscreen Mermaid pan/zoom, and multi-select FollowUps`
+   - **核心改动文件**：`client/font-scale.ts`、`client/hscroll.tsx`、`client/ui-text.tsx`、`client/settings.tsx`、`client/live-ui.tsx`、`client/web.ts`、`client/components/diagram.tsx`、`client/components/inputs.tsx`、`shared/logic/ui-prefs.ts`、`shared/logic/ui-prefs.test.ts` 等（共 22 个文件）。
+   - **定制内容**：支持字体缩放、弹出大图/模态框、持久横向滚动条、全屏 Mermaid 缩放拖拽、以及多选 FollowUps。
+2. **`99dd310`** — `feat: add plus button on FollowUps to append prompts to composer on new lines`
+   - **核心改动文件**：`client/components/inputs.tsx`、`client/live-ui.tsx`、`client/runtime.ts`、`index.client.tsx`、`shared/logic/ui-prefs.ts`、`shared/logic/ui-prefs.test.ts`。
+   - **定制内容**：在 `FollowUps` 上增加 `+` 按钮，将提示词追加到输入框新行。
+3. **`b80bad5`** — `fix: eliminate infinite RPC useEffect loops in Changes, Threads, and MapView`
+   - **核心改动文件**：`client/components/project.tsx`、`client/components/media.tsx`、`client/components/effect-stability.test.ts`。
+   - **定制内容**：修复 `Changes`、`Threads`、`MapView` 组件中的无限 RPC `useEffect` 循环。
+
+## 淘汰 / 回退上游评估标准
+- 每次拉取上游前，对比上游是否原生修复了上述 RPC 循环问题，或实现了更优雅的同类 UI 能力（字体缩放、全屏 Mermaid 交互、FollowUps 交互、横向滚动等）。
+- 若上游实现更优，则保留上游版本、淘汰对应本地定制，并在本文档中记录原因。
