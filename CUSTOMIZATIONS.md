@@ -15,6 +15,9 @@
 3. **`b80bad5`** — `fix: eliminate infinite RPC useEffect loops in Changes, Threads, and MapView`
    - **核心改动文件**：`client/components/project.tsx`、`client/components/media.tsx`、`client/components/effect-stability.test.ts`。
    - **定制内容**：修复 `Changes`、`Threads`、`MapView` 组件中的无限 RPC `useEffect` 循环。
+4. **`4038c94`** — `fix: pass windowsHide: true when spawning git and gh on Windows`
+   - **核心改动文件**：`server/project.ts`。
+   - **定制内容**：在调用 `git` / `gh` 子进程时传入 `windowsHide: true`，避免 Windows 下无控制台 GUI 进程闪现黑色命令行窗口。
 
 ## 淘汰 / 回退上游评估标准
 - 每次拉取上游前，对比上游是否原生修复了上述 RPC 循环问题，或实现了更优雅的同类 UI 能力（字体缩放、全屏 Mermaid 交互、FollowUps 交互、横向滚动等）。
