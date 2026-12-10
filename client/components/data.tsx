@@ -1,9 +1,11 @@
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { InlineMarkdown } from "../markdown";
 import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { useFontScale } from "../font-scale";
 import { HorizontalScroll } from "../hscroll";
 import { Text } from "../ui-text";
+import { computeTableLayout } from "../../shared/logic/table-layout";
 import { calendarLayout, calendarStats, dayLabel, readDays } from "../../shared/logic/calendarMath";
 import { percentages, pieSlices } from "../../shared/logic/chartMath";
 import { buildTree, defaultExpanded, timelineEntries, visibleRows } from "../../shared/logic/content-model";
@@ -36,87 +38,138 @@ import { hasOwnNumber } from "../../shared/logic/reply";
 import { useItemFeedback } from "./feedback";
 
 export function Table({ props }: { props: Props }) {
-  const { theme, compact } = useUiRuntime();
-  const columns = list(props.columns).map((col) => {
-    const rec = asRecord(col);
-    return rec ? text(rec.label ?? rec.key) : text(col);
-  });
+  const { theme } = useUiRuntime();
+  const fontScale = useFontScale();
+  const [availableWidth, setAvailableWidth] = useState(0);
+  const columns = useMemo(
+    () =>
+      list(props.columns).map((col) => {
+        const rec = asRecord(col);
+        return rec ? text(rec.label ?? rec.key) : text(col);
+      }),
+    [props.columns],
+  );
   const rows = list(props.rows);
+  const parsedRows = useMemo(
+    () =>
+      rows.map((row) => {
+        const rec = asRecord(row);
+        return Array.isArray(row)
+          ? row
+          : rec
+            ? columns.map((c) => rec[c] ?? null)
+            : [row];
+      }),
+    [rows, columns],
+  );
   const feedback = useItemFeedback(`table:${propsKey(props.rows)}`, { comments: props.comments === true, editable: false });
+
+  const layout = useMemo(
+    () => computeTableLayout(columns, parsedRows, Math.max(0, availableWidth - 2), fontScale),
+    [columns, parsedRows, availableWidth, fontScale],
+  );
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    const w = Math.floor(e.nativeEvent.layout.width);
+    if (w > 0 && Math.abs(w - availableWidth) > 1) setAvailableWidth(w);
+  };
+
+  const wrapStyle =
+    Platform.OS === "web"
+      ? ({ wordBreak: "break-word", overflowWrap: "anywhere" } as never)
+      : undefined;
 
   return (
     <InTableContext.Provider value={true}>
-      <HorizontalScroll fillWidth>
-        <View
-          style={{
-            borderRadius: 8,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.border,
-            overflow: "hidden",
-            minWidth: "100%",
-          }}
-        >
+      <View onLayout={onLayout} style={{ width: "100%" }}>
+        <HorizontalScroll fillWidth={!layout.overflows}>
           <View
             style={{
-              flexDirection: "row",
-              backgroundColor: theme.colors.surface2,
-              borderBottomWidth: StyleSheet.hairlineWidth,
-              borderBottomColor: theme.colors.border,
+              borderRadius: 8,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: theme.colors.border,
+              overflow: "hidden",
+              width: layout.tableWidth > 0 ? layout.tableWidth : undefined,
+              minWidth: !layout.overflows ? "100%" : undefined,
             }}
           >
-            {columns.map((col, idx) => (
-              <View
-                key={`${col}:${idx}`}
-                style={{ flex: 1, minWidth: 110, paddingHorizontal: 10, paddingVertical: 8 }}
-              >
-                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600" }}>
-                  {col}
-                </Text>
-              </View>
-            ))}
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: theme.colors.surface2,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: theme.colors.border,
+              }}
+            >
+              {columns.map((col, idx) => (
+                <View
+                  key={`${col}:${idx}`}
+                  style={{
+                    width: layout.columnWidths[idx],
+                    flexShrink: 0,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                  }}
+                >
+                  <Text
+                    style={[
+                      { color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600" },
+                      wrapStyle,
+                    ]}
+                  >
+                    {col}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            {parsedRows.map((cells, rIdx) => {
+              const first = isNode(cells[0]) ? "" : text(cells[0]);
+              const controls = feedback.controls(rIdx, `row ${rIdx + 1}${first ? ` (${first})` : ""}`, {});
+              return (
+                <View
+                  key={rIdx}
+                  style={{
+                    borderTopWidth: rIdx === 0 ? 0 : StyleSheet.hairlineWidth,
+                    borderTopColor: theme.colors.border,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+                    {columns.map((_, cIdx) => {
+                      const cell = cells[cIdx];
+                      return (
+                        <View
+                          key={cIdx}
+                          style={{
+                            width: layout.columnWidths[cIdx],
+                            flexShrink: 0,
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                          }}
+                        >
+                          {isNode(cell) ? (
+                            <RenderNode node={cell} />
+                          ) : (
+                            <Text
+                              selectable
+                              style={[
+                                { color: theme.colors.foreground, fontSize: 12.5, lineHeight: 18 },
+                                wrapStyle,
+                              ]}
+                            >
+                              {text(cell)}
+                            </Text>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                  {controls ? <View style={{ paddingHorizontal: 10, paddingBottom: 7 }}>{controls}</View> : null}
+                </View>
+              );
+            })}
           </View>
-          {rows.map((row, rIdx) => {
-            const rec = asRecord(row);
-            const cells = Array.isArray(row)
-              ? row
-              : rec
-                ? columns.map((c) => rec[c] ?? null)
-                : [row];
-            const first = isNode(cells[0]) ? "" : text(cells[0]);
-            const controls = feedback.controls(rIdx, `row ${rIdx + 1}${first ? ` (${first})` : ""}`, {});
-            return (
-              <View
-                key={rIdx}
-                style={{
-                  borderTopWidth: rIdx === 0 ? 0 : StyleSheet.hairlineWidth,
-                  borderTopColor: theme.colors.border,
-                }}
-              >
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                {columns.map((_, cIdx) => {
-                  const cell = cells[cIdx];
-                  return (
-                    <View
-                      key={cIdx}
-                      style={{ flex: 1, minWidth: 110, paddingHorizontal: 10, paddingVertical: 8 }}
-                    >
-                      {isNode(cell) ? (
-                        <RenderNode node={cell} />
-                      ) : (
-                        <Text selectable style={{ color: theme.colors.foreground, fontSize: 12.5 }}>
-                          {text(cell)}
-                        </Text>
-                      )}
-                    </View>
-                  );
-                })}
-              </View>
-              {controls ? <View style={{ paddingHorizontal: 10, paddingBottom: 8 }}>{controls}</View> : null}
-              </View>
-            );
-          })}
-        </View>
-      </HorizontalScroll>
+        </HorizontalScroll>
+      </View>
     </InTableContext.Provider>
   );
 }
