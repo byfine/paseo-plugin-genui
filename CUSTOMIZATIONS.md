@@ -18,6 +18,9 @@
 4. **`4038c94`** — `fix: pass windowsHide: true when spawning git and gh on Windows`
    - **核心改动文件**：`server/project.ts`。
    - **定制内容**：在调用 `git` / `gh` 子进程时传入 `windowsHide: true`，避免 Windows 下无控制台 GUI 进程闪现黑色命令行窗口。
+5. **`908e5e2`** — `fix: compute content-aware compact column widths for Table`
+   - **核心改动文件**：`shared/logic/table-layout.ts`、`shared/logic/table-layout.test.ts`、`client/components/data.tsx`。
+   - **定制内容**：为 `Table` 引入基于内容 CJK/ASCII 视觉宽度与 `fontScale` 的紧凑智能列宽算法，消除横向滚动容器内 `flex: 1` 导致的短列被长 URL 等宽拉伸问题，并为长文本单元格启用安全折行与顶部对齐。
 
 ## 淘汰 / 回退上游评估标准
 - 每次拉取上游前，对比上游是否原生修复了上述 RPC 循环问题，或实现了更优雅的同类 UI 能力（字体缩放、全屏 Mermaid 交互、FollowUps 交互、横向滚动等）。
