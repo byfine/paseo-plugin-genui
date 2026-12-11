@@ -1,10 +1,41 @@
-import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsInput, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  type SettingsInputHandle,
+  SettingsSection,
+  SettingsSelect,
+  SettingsSwitch,
+} from "@getpaseo/plugin/client/ui";
 import React from "react";
 import { Text, View } from "react-native";
+import { pickStorageDirRpc, storageInfoRpc } from "../shared/rpc";
 import { genuiSettings } from "../shared/settings";
 import { formatFontScale } from "../shared/logic/ui-prefs";
 import { setFontScale, useFontScale } from "./font-scale";
+
+interface StorageInfo {
+  readonly defaultDir: string;
+  readonly effectiveDir: string;
+  readonly configuredDir: string;
+}
+
+function isWindowsPath(p: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\");
+}
+
+function validateStorageDirInput(raw: string, isWindowsHost: boolean): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) return null;
+  if (isWindowsPath(trimmed)) return null;
+  if (isWindowsHost && /^[\\/](?![\\/])/.test(trimmed)) {
+    return "Include a drive letter on Windows (e.g. D:\\Temp\\paseo-genui-storage), or leave empty for default.";
+  }
+  if (!isWindowsHost && trimmed.startsWith("/")) return null;
+  return "Enter an absolute folder path, or leave empty to use the default directory.";
+}
 
 const FONT_SCALE_OPTIONS = [
   { label: "小 (95%)", value: "0.95" },
@@ -18,7 +49,27 @@ const FONT_SCALE_OPTIONS = [
 export function GenUiSettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(genuiSettings);
   const fontScale = useFontScale();
+  const getStorageInfo = useRpc(storageInfoRpc);
+  const pickStorageDir = useRpc(pickStorageDirRpc);
+  const getStorageInfoRef = React.useRef(getStorageInfo);
+  getStorageInfoRef.current = getStorageInfo;
+
+  const storageInputRef = React.useRef<SettingsInputHandle>(null);
   const [folders, setFolders] = React.useState<string | null>(null);
+  const [storageDraft, setStorageDraft] = React.useState<string | null>(null);
+  const [storageInfo, setStorageInfo] = React.useState<StorageInfo | null>(null);
+  const [picking, setPicking] = React.useState(false);
+  const [pickerError, setPickerError] = React.useState<string | null>(null);
+
+  const refreshStorageInfo = React.useCallback(() => {
+    void getStorageInfoRef.current({})
+      .then((info) => setStorageInfo(info))
+      .catch(() => undefined);
+  }, []);
+
+  React.useEffect(() => {
+    refreshStorageInfo();
+  }, [refreshStorageInfo]);
 
   if (settings.status === "loading") {
     return (
@@ -41,6 +92,40 @@ export function GenUiSettingsScreen({ theme }: PluginSurfaceProps) {
   const scaleOptions = FONT_SCALE_OPTIONS.some((o) => o.value === currentScaleStr)
     ? FONT_SCALE_OPTIONS
     : [...FONT_SCALE_OPTIONS, { label: `自定义 (${formatFontScale(fontScale)})`, value: currentScaleStr }];
+
+  const isWindowsHost = storageInfo !== null ? isWindowsPath(storageInfo.defaultDir) : false;
+  const activeStorageText = storageDraft ?? values.storageDir;
+  const storageValidationError = validateStorageDirInput(activeStorageText, isWindowsHost);
+  const storageError = pickerError ?? storageValidationError;
+  const storageDirty = storageDraft !== null && storageDraft.trim() !== values.storageDir.trim();
+
+  const saveStorageDir = async (nextDir: string) => {
+    const trimmed = nextDir.trim();
+    setPickerError(null);
+    await save({ ...values, storageDir: trimmed }, revision);
+    setStorageDraft(trimmed);
+    refreshStorageInfo();
+  };
+
+  const handleBrowseStorageDir = async () => {
+    setPicking(true);
+    setPickerError(null);
+    try {
+      const initialDir = activeStorageText.trim() || storageInfo?.effectiveDir || undefined;
+      const result = await pickStorageDir({ initialDir });
+      if (result.ok) {
+        storageInputRef.current?.replaceText(result.path);
+        setStorageDraft(result.path);
+        await saveStorageDir(result.path);
+      } else if (!result.cancelled && result.error) {
+        setPickerError(result.error);
+      }
+    } catch (cause) {
+      setPickerError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPicking(false);
+    }
+  };
 
   return (
     <View style={{ gap: 16 }}>
@@ -86,6 +171,47 @@ export function GenUiSettingsScreen({ theme }: PluginSurfaceProps) {
       </SettingsSection>
 
       <SettingsSection title="Files">
+        <SettingsCard>
+          <SettingsInput
+            ref={storageInputRef}
+            label="Thread storage directory"
+            hint={
+              storageInfo
+                ? `Stores per-thread temporary files ($BB_THREAD_STORAGE). Leave empty to use the default directory (${storageInfo.defaultDir}). Applies to new sessions.`
+                : "Stores per-thread temporary files ($BB_THREAD_STORAGE). Leave empty to use the system default directory. Applies to new sessions."
+            }
+            initialValue={values.storageDir}
+            placeholder={storageInfo?.defaultDir ?? "System default temp directory"}
+            error={storageError}
+            onChangeText={(text) => {
+              setPickerError(null);
+              setStorageDraft(text);
+            }}
+          />
+          <SettingsAction
+            label="Choose folder"
+            hint={
+              storageInfo
+                ? `Current effective directory: ${storageInfo.effectiveDir}`
+                : "Open the native folder picker to select a directory."
+            }
+            actionLabel={picking ? "Opening…" : "Browse…"}
+            disabled={picking}
+            onPress={() => {
+              void handleBrowseStorageDir();
+            }}
+          />
+          <SettingsAction
+            label="Apply storage directory"
+            hint="Clear the input and click Save to restore the default directory."
+            actionLabel="Save"
+            disabled={!storageDirty || storageValidationError !== null}
+            onPress={() => {
+              if (storageDraft !== null) void saveStorageDir(storageDraft);
+            }}
+          />
+        </SettingsCard>
+
         <SettingsCard>
           <SettingsInput
             label="Extra folders"

@@ -234,6 +234,27 @@ export const appendDemoRpc = defineRpc({
   output: z.object({ appended: z.boolean(), name: z.string() }),
 });
 
+export const storageInfoRpc = defineRpc({
+  name: "genui.storage_info",
+  input: z.object({}),
+  output: z.object({
+    defaultDir: z.string(),
+    effectiveDir: z.string(),
+    configuredDir: z.string(),
+  }),
+});
+
+export const pickStorageDirRpc = defineRpc({
+  name: "genui.pick_storage_dir",
+  input: z.object({
+    initialDir: z.string().max(1024).optional(),
+  }),
+  output: z.discriminatedUnion("ok", [
+    z.object({ ok: z.literal(true), path: z.string() }),
+    z.object({ ok: z.literal(false), cancelled: z.boolean().optional(), error: z.string().optional() }),
+  ]),
+});
+
 export const genuiBlockDataSchema = z.object({
   language: z.enum(["ui", "app"]),
   code: z.string(),

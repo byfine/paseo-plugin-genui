@@ -21,13 +21,18 @@ import {
 } from "./instructions";
 import { splitTimelineMessage } from "./segment";
 import {
+  agentStorageDir,
+  defaultStorageBaseDir,
+  effectiveStorageBaseDir,
   listGallery,
   loadAgentAudio,
   loadAgentFile,
   loadAgentImage,
   loadGalleryFile,
+  normalizeStorageDir,
   readGallerySpec,
   setExtraLoadFolders,
+  setStorageBaseDir,
 } from "../server/data-source";
 
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -280,6 +285,43 @@ describe("paseo-plugin-genui core, instructions, and gallery", () => {
     } finally {
       setExtraLoadFolders([]);
       await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("uses a unified default storage dir on Windows and supports custom storageDir", async () => {
+    expect(defaultStorageBaseDir("win32")).toBe(path.join(os.tmpdir(), "paseo-genui-storage"));
+    expect(defaultStorageBaseDir("darwin")).toBe("/tmp/opencode/genui-storage");
+    expect(defaultStorageBaseDir("linux")).toBe("/tmp/opencode/genui-storage");
+
+    expect(normalizeStorageDir("", "win32")).toBeNull();
+    expect(normalizeStorageDir("relative/dir", "win32")).toBeNull();
+    expect(normalizeStorageDir("/tmp/opencode/genui-storage", "win32")).toBeNull();
+    expect(normalizeStorageDir("\\tmp\\opencode\\genui-storage", "win32")).toBeNull();
+    expect(normalizeStorageDir("~/genui-custom")).toBe(path.resolve(path.join(os.homedir(), "genui-custom")));
+
+    const customBase = path.join(os.tmpdir(), `genui-custom-storage-test-${Date.now()}`);
+    try {
+      setStorageBaseDir(customBase);
+      expect(effectiveStorageBaseDir()).toBe(path.resolve(customBase));
+      const threadDir = agentStorageDir("agent_custom_storage");
+      expect(threadDir).toBe(path.join(path.resolve(customBase), "agent_custom_storage"));
+
+      await mkdir(threadDir, { recursive: true });
+      await writeFile(path.join(threadDir, "report.txt"), "custom-storage-ok\n", "utf8");
+
+      const mockPaseo = {
+        agents: { ref: () => ({ current: () => ({ cwd: "/nonexistent-workspace" }), refresh: async () => null }) },
+      } as unknown as PaseoApi;
+
+      expect(
+        await loadAgentFile(mockPaseo, "agent_custom_storage", "$BB_THREAD_STORAGE/report.txt", { raw: true }),
+      ).toEqual({ ok: true, value: "custom-storage-ok\n" });
+
+      setStorageBaseDir("");
+      expect(effectiveStorageBaseDir()).toBe(defaultStorageBaseDir());
+    } finally {
+      setStorageBaseDir("");
+      await rm(customBase, { recursive: true, force: true });
     }
   });
 });

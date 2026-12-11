@@ -13,6 +13,7 @@ import {
   loadAudioRpc,
   loadDataRpc,
   loadImageRpc,
+  pickStorageDirRpc,
   projectChangesRpc,
   projectCommitsRpc,
   projectEnvironmentRpc,
@@ -22,6 +23,7 @@ import {
   projectThreadsRpc,
   renderMarkdownRpc,
   sketchFontRpc,
+  storageInfoRpc,
   uiExamplesRpc,
   webGeocodeRpc,
   webImageRpc,
@@ -33,6 +35,7 @@ import { genuiSettings, parseFolders } from "./shared/settings";
 import {
   agentStorageDir,
   examplesReport,
+  getStorageDirInfo,
   listGallery,
   loadAgentAudio,
   loadAgentFile,
@@ -42,8 +45,10 @@ import {
   loadGalleryImage,
   readGallerySpec,
   setExtraLoadFolders,
+  setStorageBaseDir,
   sketchFontDataUrl,
 } from "./server/data-source";
+import { pickFolder } from "./server/pick-folder";
 import {
   createProjectReader,
   readProjectChanges,
@@ -74,11 +79,13 @@ export default function contribute(server: PluginServerContext) {
     if (state.status !== "ready") return;
     webLookupsEnabled = state.values.webLookups;
     setExtraLoadFolders(parseFolders(state.values.extraFolders));
+    setStorageBaseDir(state.values.storageDir);
   });
   const unsubscribeSettings = settings.subscribe((state) => {
     if (state.status !== "ready") return;
     webLookupsEnabled = state.values.webLookups;
     setExtraLoadFolders(parseFolders(state.values.extraFolders));
+    setStorageBaseDir(state.values.storageDir);
   });
 
   const web = createWebLookups(
@@ -138,6 +145,9 @@ export default function contribute(server: PluginServerContext) {
 
   server.before("agent.session_open", async ({ request }) => {
     const current = await settings.read();
+    if (current.status === "ready") {
+      setStorageBaseDir(current.values.storageDir);
+    }
     const renderTool = current.status !== "ready" || current.values.autoInstructions;
     const storageDir = agentStorageDir(request.agentId);
     await mkdir(storageDir, { recursive: true }).catch(() => undefined);
@@ -161,6 +171,19 @@ export default function contribute(server: PluginServerContext) {
   server.handle(loadAudioRpc, ({ agentId, path }, { paseo }) =>
     loadAgentAudio(paseo, agentId, path),
   );
+
+  server.handle(storageInfoRpc, async () => {
+    const current = await settings.read();
+    if (current.status === "ready") {
+      setStorageBaseDir(current.values.storageDir);
+    }
+    return getStorageDirInfo();
+  });
+
+  server.handle(pickStorageDirRpc, ({ initialDir }) => {
+    const startDir = initialDir?.trim() || getStorageDirInfo().effectiveDir;
+    return pickFolder(startDir);
+  });
 
   server.handle(renderMarkdownRpc, async ({ agentId, text }, { paseo }) => {
     const markdown = await renderReplyMarkdown(

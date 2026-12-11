@@ -60,7 +60,11 @@ export function setExtraLoadFolders(folders: readonly string[]): void {
 }
 
 function expandHome(requested: string): string {
-  return requested === "~" || requested.startsWith("~/") ? path.join(os.homedir(), requested.slice(1)) : requested;
+  if (requested === "~") return os.homedir();
+  if (requested.startsWith("~/") || requested.startsWith("~\\")) {
+    return path.join(os.homedir(), requested.slice(2));
+  }
+  return requested;
 }
 
 const GALLERY_REFUSAL = "gallery specs can only load files in gallery/";
@@ -73,9 +77,56 @@ function contains(root: string, target: string): boolean {
   return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
+let configuredStorageDir = "";
+
+export function defaultStorageBaseDir(platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") {
+    return path.join(os.tmpdir(), "paseo-genui-storage");
+  }
+  return "/tmp/opencode/genui-storage";
+}
+
+/**
+ * Resolves a configured storage directory to an absolute path, or returns null
+ * if empty or invalid (including drive-less root paths like "/tmp/..." on Windows).
+ */
+export function normalizeStorageDir(
+  raw: string,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const expanded = expandHome(trimmed);
+  if (platform === "win32" && /^[\\/](?![\\/])/.test(expanded)) {
+    return null;
+  }
+  if (!path.isAbsolute(expanded)) return null;
+  return path.resolve(expanded);
+}
+
+export function setStorageBaseDir(dir: string): void {
+  configuredStorageDir = dir.trim();
+}
+
+export function effectiveStorageBaseDir(): string {
+  return normalizeStorageDir(configuredStorageDir) ?? defaultStorageBaseDir();
+}
+
+export function getStorageDirInfo(): {
+  defaultDir: string;
+  effectiveDir: string;
+  configuredDir: string;
+} {
+  return {
+    defaultDir: defaultStorageBaseDir(),
+    effectiveDir: effectiveStorageBaseDir(),
+    configuredDir: configuredStorageDir,
+  };
+}
+
 export function agentStorageDir(agentId: string): string {
   const safeId = agentId.replace(/[^A-Za-z0-9._-]/g, "_");
-  return path.join("/tmp/opencode/genui-storage", safeId);
+  return path.join(effectiveStorageBaseDir(), safeId);
 }
 
 const cwdCache = new Map<string, { at: number; cwd: string | null }>();
@@ -176,6 +227,8 @@ async function readConfinedFile(
 }
 
 function tempAttempts(target: string): Attempt[] {
+  const osTmp = path.resolve(os.tmpdir());
+  if (contains(osTmp, target)) return [{ root: osTmp, target }];
   if (contains("/private/tmp", target)) return [{ root: "/private/tmp", target }];
   if (!contains("/tmp", target)) return [];
   return [
