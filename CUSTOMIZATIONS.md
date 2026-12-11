@@ -21,6 +21,9 @@
 5. **`908e5e2`** — `fix: compute content-aware compact column widths for Table`
    - **核心改动文件**：`shared/logic/table-layout.ts`、`shared/logic/table-layout.test.ts`、`client/components/data.tsx`。
    - **定制内容**：为 `Table` 引入基于内容 CJK/ASCII 视觉宽度与 `fontScale` 的紧凑智能列宽算法，消除横向滚动容器内 `flex: 1` 导致的短列被长 URL 等宽拉伸问题，并为长文本单元格启用安全折行与顶部对齐。
+6. **`972c650`** — `feat: unify default Windows thread storage dir and add configurable storageDir setting`
+   - **核心改动文件**：`server/data-source.ts`、`server/pick-folder.ts`、`shared/settings.ts`、`shared/rpc.ts`、`index.server.ts`、`client/settings.tsx`、`shared/genui.test.ts`。
+   - **定制内容**：修复 Windows 下默认存储路径硬编码 `/tmp/opencode/genui-storage` 导致每个工作盘符根目录都生成 `X:\tmp` 的问题（Windows 默认统一改到 `path.join(os.tmpdir(), "paseo-genui-storage")`）；在设置页 `Files` 分区新增 `Thread storage directory` 配置项与原生文件夹选择按钮（`Browse…`），支持自定义绝对路径与 `~` 展开，留空恢复默认。
 
 ## 淘汰 / 回退上游评估标准
 - 每次拉取上游前，对比上游是否原生修复了上述 RPC 循环问题，或实现了更优雅的同类 UI 能力（字体缩放、全屏 Mermaid 交互、FollowUps 交互、横向滚动等）。
