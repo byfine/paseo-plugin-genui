@@ -1,5 +1,5 @@
 import type { Value } from "../core/types";
-import { measureTextWidth } from "../diagram/layout";
+import { textWidth } from "../diagram/layout";
 import { isNode, optionalText, text } from "./values";
 
 export interface TableLayoutResult {
@@ -22,7 +22,7 @@ function estimateTextBlockWidth(raw: string, fontScale: number): number {
   const lines = raw.split(/\r?\n/);
   let maxLine = 0;
   for (const line of lines) {
-    const w = measureTextWidth(line) * fontScale;
+    const w = textWidth(line, 12.5) * fontScale;
     if (w > maxLine) maxLine = w;
   }
   return maxLine;

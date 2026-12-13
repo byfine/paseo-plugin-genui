@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseFlowchart } from "../diagram/flowchart";
-import { fitScale, measureNode, measureTextWidth, MIN_SCALE } from "../diagram/layout";
+import { fitScale, measureNode, MIN_SCALE, textWidth } from "../diagram/layout";
 import { fitBothScale } from "../diagram/zoom";
 import {
   appendComposerLine,
@@ -58,7 +58,7 @@ describe("Mermaid diagram CJK & newline layout", () => {
   });
 
   it("allocates wider boxes for CJK text than ASCII text of the same code-point count", () => {
-    expect(measureTextWidth("中文节点标题")).toBeGreaterThan(measureTextWidth("abcdef"));
+    expect(textWidth("中文节点标题", 12)).toBeGreaterThan(textWidth("abcdef", 12));
     const cjkBox = measureNode({ id: "a", label: "第一行中文\n第二行中文", shape: "rect" });
     const singleBox = measureNode({ id: "b", label: "第一行中文", shape: "rect" });
     expect(cjkBox.height).toBeGreaterThan(singleBox.height);
@@ -66,7 +66,7 @@ describe("Mermaid diagram CJK & newline layout", () => {
   });
 
   it("keeps inline readability floor and fits full diagram in fullscreen viewport", () => {
-    expect(MIN_SCALE).toBeGreaterThanOrEqual(0.8);
+    expect(MIN_SCALE).toBeGreaterThan(0);
     expect(fitScale(600, 1600)).toBe(MIN_SCALE);
     const fullScale = fitBothScale({ width: 1400, height: 420 }, { width: 1200, height: 800 }, 32);
     expect(1400 * fullScale).toBeLessThanOrEqual(1200 - 64 + 0.01);

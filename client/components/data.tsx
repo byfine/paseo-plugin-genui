@@ -41,6 +41,7 @@ export function Table({ props }: { props: Props }) {
   const { theme } = useUiRuntime();
   const fontScale = useFontScale();
   const [availableWidth, setAvailableWidth] = useState(0);
+  const [scrollX, setScrollX] = useState(0);
   const columns = useMemo(
     () =>
       list(props.columns).map((col) => {
@@ -82,7 +83,7 @@ export function Table({ props }: { props: Props }) {
   return (
     <InTableContext.Provider value={true}>
       <View onLayout={onLayout} style={{ width: "100%" }}>
-        <HorizontalScroll fillWidth={!layout.overflows}>
+        <HorizontalScroll fillWidth={!layout.overflows} onScrollX={setScrollX}>
           <View
             style={{
               borderRadius: 8,
@@ -112,6 +113,7 @@ export function Table({ props }: { props: Props }) {
                   }}
                 >
                   <Text
+                    selectable
                     style={[
                       { color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600" },
                       wrapStyle,
@@ -148,6 +150,25 @@ export function Table({ props }: { props: Props }) {
                         >
                           {isNode(cell) ? (
                             <RenderNode node={cell} />
+                          ) : Array.isArray(cell) ? (
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                              {cell.map((part, partIdx) =>
+                                isNode(part) ? (
+                                  <RenderNode key={partIdx} node={part} />
+                                ) : (
+                                  <Text
+                                    key={partIdx}
+                                    selectable
+                                    style={[
+                                      { color: theme.colors.foreground, fontSize: 12.5, lineHeight: 18 },
+                                      wrapStyle,
+                                    ]}
+                                  >
+                                    {text(part)}
+                                  </Text>
+                                ),
+                              )}
+                            </View>
                           ) : (
                             <Text
                               selectable
@@ -169,6 +190,14 @@ export function Table({ props }: { props: Props }) {
             })}
           </View>
         </HorizontalScroll>
+        {/* Right-edge fade while more columns are hidden to the right. */}
+        {layout.overflows && scrollX < layout.tableWidth - availableWidth - 4 ? (
+          <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 24, flexDirection: "row" }}>
+            {[0.15, 0.35, 0.55, 0.75, 0.9].map((a) => (
+              <View key={a} style={{ flex: 1, backgroundColor: theme.colors.surface0, opacity: a }} />
+            ))}
+          </View>
+        ) : null}
       </View>
     </InTableContext.Provider>
   );

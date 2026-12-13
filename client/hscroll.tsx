@@ -26,12 +26,14 @@ export function HorizontalScroll({
   contentContainerStyle,
   showControls = true,
   fillWidth = false,
+  onScrollX,
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   showControls?: boolean;
   fillWidth?: boolean;
+  onScrollX?: (scrollX: number) => void;
 }) {
   const { theme } = useUiRuntime();
   const scrollRef = useRef<ScrollView | null>(null);
@@ -57,6 +59,8 @@ export function HorizontalScroll({
         ref={scrollRef}
         horizontal
         showsHorizontalScrollIndicator
+        scrollEventThrottle={32}
+        onScroll={onScrollX ? (e) => onScrollX(e.nativeEvent.contentOffset.x) : undefined}
         contentContainerStyle={[
           fillWidth ? { flexGrow: 1 } : undefined,
           Platform.OS === "web" && metrics.hasOverflow ? { paddingBottom: 4 } : undefined,

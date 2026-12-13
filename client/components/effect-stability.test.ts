@@ -26,18 +26,18 @@ function effectDepsAfter(source: string, anchor: string): string {
 }
 
 describe("client component effect stability", () => {
-  it("Changes() does not put fresh parsedPaths object in useEffect deps", () => {
-    const deps = effectDepsAfter(projectSrc, "export function Changes(");
-    expect(deps).not.toContain("parsedPaths");
-    expect(deps).toContain("pathsKey");
-    expect(deps).toContain("pathsOk");
+  it("Changes() memoizes parsedPaths on pathsKey before useEffect", () => {
+    const fnStart = projectSrc.indexOf("export function Changes(");
+    const fnEnd = projectSrc.indexOf("export function Threads(", fnStart);
+    const body = projectSrc.slice(fnStart, fnEnd);
+    expect(body).toContain("useMemo(() => parsePathFilter(props.paths), [pathsKey])");
   });
 
-  it("Threads() does not put fresh parsedIds object in useEffect deps", () => {
-    const deps = effectDepsAfter(projectSrc, "export function Threads(");
-    expect(deps).not.toContain("parsedIds");
-    expect(deps).toContain("idsKey");
-    expect(deps).toContain("idsOk");
+  it("Threads() memoizes parsedIds on idsKey before useEffect", () => {
+    const fnStart = projectSrc.indexOf("export function Threads(");
+    const fnEnd = projectSrc.indexOf("export function Transcript(", fnStart);
+    const body = projectSrc.slice(fnStart, fnEnd);
+    expect(body).toContain("useMemo(() => parseThreadIds(props.ids), [idsKey])");
   });
 
   it("Transcript() calls useMemo unconditionally before early return", () => {

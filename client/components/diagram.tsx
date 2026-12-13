@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { parseFlowchart, type Flowchart, type NodeShape } from "../../shared/diagram/flowchart";
 import {
+  EDGE_LABEL_FONT,
   fitScale,
   layoutFlowchart,
   layoutSequence,
@@ -719,17 +720,20 @@ function EdgeView({ edge, theme }: { edge: LaidOutEdge; theme: PluginTheme }) {
         <View
           style={{
             position: "absolute",
-            left: edge.labelAt.x - 48,
-            top: edge.labelAt.y - 10,
-            minWidth: 96,
+            left: edge.labelAt.x - edge.labelAt.width / 2,
+            top: edge.labelAt.y - edge.labelAt.height / 2,
+            width: edge.labelAt.width,
+            height: edge.labelAt.height,
             alignItems: "center",
+            justifyContent: "center",
           }}
         >
           <RNText
+            numberOfLines={1}
             style={{
               color: theme.colors.foregroundMuted,
               backgroundColor: theme.colors.surface1,
-              fontSize: 11.5,
+              fontSize: EDGE_LABEL_FONT,
               paddingHorizontal: 4,
             }}
           >
