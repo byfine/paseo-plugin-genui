@@ -270,8 +270,7 @@ export function layoutFlowchart(chart: Flowchart): FlowLayout {
   const longEdges = edges.filter(spans);
   const laneBand = longEdges.length * LANE_GAP + (longEdges.length > 0 ? LANE_GAP : 0);
 
-  const contentBreadth = across ? widestRow : totalDepth;
-  const lanes = new Map(longEdges.map((edge, index) => [edge, contentBreadth + LANE_GAP * (index + 1)]));
+  const lanes = new Map(longEdges.map((edge, index) => [edge, widestRow + LANE_GAP * (index + 1)]));
 
   const routed = edges.map((edge) =>
     route(edge, finals.get(edge.from), finals.get(edge.to), across, lanes.get(edge)),
@@ -285,13 +284,26 @@ export function layoutFlowchart(chart: Flowchart): FlowLayout {
   let maxX = width;
   let maxY = height;
   for (const edge of routed) {
-    if (!edge.labelAt) continue;
-    const halfW = edge.labelAt.width / 2;
-    const halfH = edge.labelAt.height / 2;
-    minX = Math.min(minX, edge.labelAt.x - halfW);
-    minY = Math.min(minY, edge.labelAt.y - halfH);
-    maxX = Math.max(maxX, edge.labelAt.x + halfW);
-    maxY = Math.max(maxY, edge.labelAt.y + halfH);
+    for (const seg of edge.segments) {
+      minX = Math.min(minX, seg.x);
+      minY = Math.min(minY, seg.y);
+      maxX = Math.max(maxX, seg.x + seg.width);
+      maxY = Math.max(maxY, seg.y + seg.height);
+    }
+    if (edge.arrowAt) {
+      minX = Math.min(minX, edge.arrowAt.x);
+      minY = Math.min(minY, edge.arrowAt.y);
+      maxX = Math.max(maxX, edge.arrowAt.x);
+      maxY = Math.max(maxY, edge.arrowAt.y);
+    }
+    if (edge.labelAt) {
+      const halfW = edge.labelAt.width / 2;
+      const halfH = edge.labelAt.height / 2;
+      minX = Math.min(minX, edge.labelAt.x - halfW);
+      minY = Math.min(minY, edge.labelAt.y - halfH);
+      maxX = Math.max(maxX, edge.labelAt.x + halfW);
+      maxY = Math.max(maxY, edge.labelAt.y + halfH);
+    }
   }
 
   const dx = minX < 0 ? -minX : 0;
