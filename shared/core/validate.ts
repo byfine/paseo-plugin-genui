@@ -192,6 +192,26 @@ function inputBindings(expr: Expr): { state: StateExpr; holds: StateKind | undef
   return found;
 }
 
+/** Every `$name` bound to an input component or targeted by `Set($name, ...)`. */
+function mutableStateNames(exprs: readonly Expr[]): Set<string> {
+  const found = new Set<string>();
+  const walk = (expr: Expr): void => {
+    if (expr.type === "call") {
+      const spec = COMPONENT_SPECS.get(expr.name) ?? ACTION_SPECS.get(expr.name);
+      if (spec !== undefined) {
+        spec.params.forEach((param, index) => {
+          if (param.kind !== "binding") return;
+          const slot = expr.named.find((arg) => arg.name === param.name)?.value ?? expr.args[index];
+          if (slot?.type === "state") found.add(slot.name);
+        });
+      }
+    }
+    for (const child of children(expr)) walk(child);
+  };
+  for (const expr of exprs) walk(expr);
+  return found;
+}
+
 /** Params whose literal arguments can be type-checked before evaluation. */
 const LITERAL_KINDS: Partial<Record<ParamKind, Kind>> = { list: "list", number: "number", boolean: "boolean" };
 
@@ -350,12 +370,18 @@ const Validator = defineClass(
 
       this.checkCycles(namedRefs);
       const statesOf = this.transitiveStates(namedRefs);
+      const mutableStates = mutableStateNames(exprs);
       stateDecls.forEach((decl, index) => {
         const refs = this.refs(decl.value);
+        let dependsOnEarlierState = false;
         for (const ref of refs.named) used.add(ref.name);
         for (const ref of refs.states) {
           const target = this.states.get(ref.name);
-          if (target === undefined || target.index < index) continue;
+          if (target === undefined) continue;
+          if (target.index < index) {
+            dependsOnEarlierState = true;
+            continue;
+          }
           this.diagnostics.report(
             ref.pos,
             target.index === index
@@ -364,13 +390,27 @@ const Validator = defineClass(
           );
         }
         for (const ref of refs.named) {
-          const late = [...statesOf(ref.name)].find((name) => (this.states.get(name)?.index ?? -1) >= index);
+          const depStates = [...statesOf(ref.name)];
+          if (depStates.some((name) => {
+            const target = this.states.get(name);
+            return target !== undefined && target.index < index;
+          })) {
+            dependsOnEarlierState = true;
+          }
+          const late = depStates.find((name) => (this.states.get(name)?.index ?? -1) >= index);
           if (late !== undefined) {
             this.diagnostics.report(
               ref.pos,
               `\`${ref.name}\` reads \`$${late}\`, which is not initialized before \`$${decl.name}\``,
             );
           }
+        }
+        if (dependsOnEarlierState && !mutableStates.has(decl.name)) {
+          this.diagnostics.report(
+            decl.pos,
+            `\`$${decl.name}\` depends on other state and is never bound to an input or \`Set()\`, so it will not update when state changes; remove \`$\` (\`${decl.name} = ...\`) to make it a live derived value`,
+            "warning",
+          );
         }
       });
 

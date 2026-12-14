@@ -351,3 +351,65 @@ describe("Draft", () => {
     expect(CODE_WORK_INSTRUCTIONS).toContain("Draft(markdown, title)");
   });
 });
+
+describe("derived $state warning and instructions", () => {
+  it("warns when an unbound $state depends on earlier $state directly or via a named value", () => {
+    const direct = compile([
+      "$work = 450",
+      "$maintenance = 90",
+      "$newcost = $work + $maintenance",
+      'Card("Calc", [Slider($work, 0, 1000), Slider($maintenance, 0, 500), Metric("Cost", $newcost)])',
+    ].join("\n"));
+    expect(direct.program).not.toBeNull();
+    expect(direct.diagnostics).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        line: 3,
+        message: expect.stringContaining("remove `$` (`newcost = ...`)"),
+      }),
+    ]);
+
+    const transitive = compile([
+      "$a = 10",
+      "doubled = $a * 2",
+      "$b = doubled + 1",
+      'Card("Calc", [Slider($a, 0, 100), Metric("B", $b)])',
+    ].join("\n"));
+    expect(transitive.program).not.toBeNull();
+    expect(transitive.diagnostics).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        line: 3,
+        message: expect.stringContaining("remove `$` (`b = ...`)"),
+      }),
+    ]);
+  });
+
+  it("does not warn when a derived-initial $state is bound to an input or Set(), or is a literal", () => {
+    const withSlider = compile([
+      "$base = 100",
+      "$cap = $base * 2",
+      'Card("Calc", [Slider($base, 0, 200), Slider($cap, 0, 500)])',
+    ].join("\n"));
+    expect(withSlider.diagnostics).toEqual([]);
+
+    const withSet = compile([
+      "$base = 100",
+      "$cap = $base * 2",
+      'Card("Calc", [Slider($base, 0, 200), Metric("Cap", $cap), Button("Reset", [Set($cap, $base * 2)])])',
+    ].join("\n"));
+    expect(withSet.diagnostics).toEqual([]);
+
+    const literalOnly = compile([
+      "$seats = 10",
+      'Card("Estimate", [Metric("Seats", $seats)])',
+    ].join("\n"));
+    expect(literalOnly.diagnostics).toEqual([]);
+  });
+
+  it("documents reading $state with $ and declaring derived values without $ in instructions", () => {
+    expect(UI_REFERENCE).toContain("always read it with `$`");
+    expect(UI_REFERENCE).toContain("total = $a + $b");
+    expect(AGENT_INSTRUCTIONS).toContain("without `$` (`total = $a + $b`)");
+  });
+});
