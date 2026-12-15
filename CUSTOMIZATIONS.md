@@ -25,9 +25,16 @@
 6. **`972c650`** — `feat: unify default Windows thread storage dir and add configurable storageDir setting`
    - **核心改动文件**：`server/data-source.ts`、`server/pick-folder.ts`、`shared/settings.ts`、`shared/rpc.ts`、`index.server.ts`、`client/settings.tsx`、`shared/genui.test.ts`。
    - **定制内容**：保留 Windows 默认 `os.tmpdir()/paseo-genui-storage` 路径、可配置 `storageDir` 设置、`~` 展开与无盘符裸路径拦截（覆盖上游 `cd2264b` 单行 `path.resolve`）；`shared/settings.ts` 已叠加保留 `storageDir`、`autoRepair`（`d63771b`）与 `sidebarItem`（`c76e403`）。
+7. **`bd84f4f`** — `fix(diagram): anchor long-edge lanes to widestRow and include edge geometry in layout bounds`
+   - **核心改动文件**：`shared/diagram/layout.ts`、`shared/diagram/layout.test.ts`。
+   - **定制内容**：将跨层长边（`longEdges`）回环通道统一锚定至 `widestRow + LANE_GAP * (index + 1)`，避免纵向流程图（`TD`/`TB`）因使用 `totalDepth` 导致通道偏移；并将边的线段（`segments`）与箭头坐标（`arrowAt`）纳入 `minX`/`minY`/`maxX`/`maxY` 布局边界计算，防止长边或箭头被裁剪。
+8. **`20872c5`** — `feat(validate): warn on unbound derived $state and clarify $ syntax in instructions`
+   - **核心改动文件**：`shared/core/validate.ts`、`shared/instructions.ts`、`shared/genui.test.ts`。
+   - **定制内容**：在静态校验中收集输入组件与 `Set()` 绑定的可变状态（`mutableStateNames`），当 `$name` 依赖更早声明的状态（含经由命名变量传递依赖）且未被任何输入或 `Set()` 绑定时发出 `warning`（提示改用无 `$` 的派生变量）；同时在 `UI_REFERENCE` 与 `AGENT_INSTRUCTIONS` 中明确 `$x` 仅用于可变状态、派生值应省略 `$`。
 
 ## 淘汰 / 回退上游评估标准
-- **Diagram 与全屏/滚动/字号**：若上游原生提供全屏 Mermaid 交互、字号缩放或持久横向滚动条，则评估淘汰 `7937b62` 对应模块。
+- **Diagram 与全屏/滚动/字号**：若上游原生提供全屏 Mermaid 交互、字号缩放或持久横向滚动条，则评估淘汰 `7937b62` 对应模块；若上游在 `shared/diagram/layout.ts` 修复长边 `widestRow` 锚定与边几何边界裁剪，则淘汰 `bd84f4f`。
 - **MapView / Transcript**：若上游后续在 `MapView` 稳定化 `places`/`tileData` 依赖并保证 `Transcript` Hooks 顺序，则淘汰 `b80bad5` 剩余补丁。
 - **Table 列宽**：若上游 `table-widths.ts` 后续补齐 CJK 视觉宽度区分、`fontScale` 联动及长 URL 折行，则淘汰 `table-layout.ts` 回退上游实现。
 - **Windows 兼容（`windowsHide` / `storageDir`）**：若上游原生在所有 `git`/`gh` 子进程注入 `windowsHide: true` 且提供基于 `os.tmpdir()` 与可配置存储目录的 Windows 方案，则淘汰 `4038c94` / `972c650`。
+- **派生 `$state` 校验与语法提示**：若上游原生加入未绑定派生 `$state` 告警及对应的指令澄清，则淘汰 `20872c5`。
